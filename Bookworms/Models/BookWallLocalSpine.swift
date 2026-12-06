@@ -130,7 +130,7 @@ enum BookWallLocalSpine {
         let foreground =
             ranked.dropFirst()
             .first {
-                $0.color.contrast(with: background) >= 4.5
+                $0.color.contrast(with: background) >= SpineSurface.minimumContrast
             }?
             .color ?? safeText
         return Style(

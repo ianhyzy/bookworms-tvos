@@ -437,7 +437,9 @@ final class SeriesDesignsTests: XCTestCase {
 
     /// The Apple TV names a design's model as the iPhone and Mac do, from the design alone.
     func testDesignsNameTheModelThatMadeThem() {
-        func madeBy(_ provenance: String?, generator: String = "ios-pcc-v2") -> String {
+        func madeBy(_ provenance: String?, generator: String = "ios-pcc-v2") -> (
+            name: String, tier: Int
+        ) {
             SpineDesignV1(
                 version: 1, accountID: "account", bookID: 1,
                 workItemHash: String(repeating: "a", count: 64),
@@ -446,21 +448,27 @@ final class SeriesDesignsTests: XCTestCase {
                 foregroundHex: "#F4EEE2", accentHex: "#D8CBB0", typeface: "serif", weight: 700,
                 uppercase: false, provenance: provenance
             )
-            .madeBy.name
+            .madeBy
         }
         let gemini = "Google Gemini (gemini-3.8-flash)"
-        XCTAssertEqual(madeBy("model:google/gemini-3.8-flash"), gemini)
-        XCTAssertEqual(madeBy("series-reuse:8 model:google/gemini-3.8-flash"), gemini)
-        XCTAssertEqual(madeBy("model:anthropic/claude-haiku-5-5"), "Anthropic (claude-haiku-5-5)")
-        XCTAssertEqual(madeBy("model:openAI/gpt-6-luna"), "OpenAI (gpt-6-luna)")
-        XCTAssertEqual(madeBy("model:custom/qwen3-vl"), "OpenAI-compatible endpoint (qwen3-vl)")
-        XCTAssertEqual(madeBy(nil), "Private Cloud Compute")
-        XCTAssertEqual(madeBy("model:apple/on-device"), "Apple on-device model")
-        XCTAssertEqual(madeBy(nil, generator: "mac-foundation-models-v1"), "Apple on-device model")
+        XCTAssertEqual(madeBy("model:google/gemini-3.8-flash").name, gemini)
+        XCTAssertEqual(madeBy("series-reuse:8 model:google/gemini-3.8-flash").name, gemini)
+        XCTAssertEqual(madeBy("model:bookworms/qwen3.5-2b").name, "Bookworms (qwen3.5-2b)")
+        XCTAssertEqual(madeBy("model:bookworms/qwen3.5-2b").tier, 2)
         XCTAssertEqual(
-            madeBy("model:local", generator: "mac-foundation-models-v2"), "Apple on-device model")
-        XCTAssertEqual(madeBy("model:local font:system"), "Default styling")
-        XCTAssertEqual(madeBy(nil, generator: SeriesLookV1.localOrigin), "Default styling")
+            madeBy("model:anthropic/claude-haiku-5-5").name, "Anthropic (claude-haiku-5-5)")
+        XCTAssertEqual(madeBy("model:openAI/gpt-6-luna").name, "OpenAI (gpt-6-luna)")
+        XCTAssertEqual(
+            madeBy("model:custom/qwen3-vl").name, "OpenAI-compatible endpoint (qwen3-vl)")
+        XCTAssertEqual(madeBy(nil).name, "Private Cloud Compute")
+        XCTAssertEqual(madeBy("model:apple/on-device").name, "Apple on-device model")
+        XCTAssertEqual(
+            madeBy(nil, generator: "mac-foundation-models-v1").name, "Apple on-device model")
+        XCTAssertEqual(
+            madeBy("model:local", generator: "mac-foundation-models-v2").name,
+            "Apple on-device model")
+        XCTAssertEqual(madeBy("model:local font:system").name, "Default styling")
+        XCTAssertEqual(madeBy(nil, generator: SeriesLookV1.localOrigin).name, "Default styling")
     }
 
     /// Mirrors the iPhone companion's `SpineDesignV1.modelToken`, so a look copied from a design
@@ -549,6 +557,7 @@ final class SeriesDesignsTests: XCTestCase {
         XCTAssertNil(georgia.fontFamily)
         XCTAssertNil(georgia.instanceWeight)
         XCTAssertNil(georgia.provenance, "The local origin marks the look's tier")
+        XCTAssertNil(georgia.surface, "TV-created local looks stay flat")
         XCTAssertEqual(local("ArialRoundedMTBold").typeface, "rounded")
         XCTAssertEqual(local("CourierNewPS-BoldMT").typeface, "monospaced")
         XCTAssertEqual(local("Futura-Bold").typeface, "sans")
