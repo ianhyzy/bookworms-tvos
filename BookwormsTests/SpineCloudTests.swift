@@ -1147,16 +1147,17 @@ final class SpineCloudTests: XCTestCase {
 
     func testSeriesLookThreadsSurfaceAndLocalLooksStayFlat() async throws {
         var book = book()
-        book.seriesID = 1018
-        book.seriesName = "City Watch"
+        book.seriesID = 4242
+        book.seriesName = "Fictional Saga"
+        let key = try XCTUnwrap(SeriesDesigns.lookKey(of: book, link: nil))
         let surface = SpineSurface(
             style: "extendedEdge", grid: [String](repeating: "#123456", count: 34 * 3), columns: 34,
             headBoard: "#234567")
         var source = design(for: book)
         source.surface = surface
-        let created = SeriesLookV1(key: cityWatch, design: source, createdAt: source.generatedAt)
+        let created = SeriesLookV1(key: key, design: source, createdAt: source.generatedAt)
         XCTAssertEqual(created.surface, surface)
-        XCTAssertTrue(created.isValid(accountID: "42", key: cityWatch))
+        XCTAssertTrue(created.isValid(accountID: "42", key: key))
         XCTAssertEqual(created.design(for: book).surface, surface)
 
         let roundTripped = try JSONDecoder()
@@ -1166,17 +1167,17 @@ final class SpineCloudTests: XCTestCase {
         var badSurfaceLook = created
         badSurfaceLook.surface = SpineSurface(
             style: "extendedEdge", grid: [String](repeating: "#FFFFFF", count: 34 * 3), columns: 34)
-        XCTAssertFalse(badSurfaceLook.isValid(accountID: "42", key: cityWatch))
+        XCTAssertFalse(badSurfaceLook.isValid(accountID: "42", key: key))
 
         let localStyle = BookWallLocalSpine.Style(
             background: StyleColor(red: 0, green: 0.2, blue: 0.4),
             foreground: StyleColor(red: 1, green: 1, blue: 1),
             typography: .init(fontName: "Georgia-Bold"))
         let localLook = SeriesLookV1(
-            key: cityWatch, localStyle: localStyle, book: book, accountID: "42",
+            key: key, localStyle: localStyle, book: book, accountID: "42",
             createdAt: source.generatedAt)
         XCTAssertNil(localLook.surface)
-        XCTAssertTrue(localLook.isValid(accountID: "42", key: cityWatch))
+        XCTAssertTrue(localLook.isValid(accountID: "42", key: key))
 
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -1188,8 +1189,7 @@ final class SpineCloudTests: XCTestCase {
         try await store.copyRecords(from: "42", into: "77", books: [book])
         let copiedDesign = try await store.designs(accountID: "77", books: [book]).values[book.id]
         XCTAssertEqual(copiedDesign?.surface, surface)
-        let copiedLook = try await store.seriesLooks(accountID: "77", keys: [cityWatch])
-            .values[cityWatch]
+        let copiedLook = try await store.seriesLooks(accountID: "77", keys: [key]).values[key]
         XCTAssertEqual(copiedLook?.surface, surface)
     }
 }
