@@ -118,7 +118,7 @@ final class BookMetalDevice: @unchecked Sendable {
 struct BookMetalMesh: Sendable {
     /// Matches the `part` values in BookMetalWall.metal.
     enum Part: Float {
-        case cloth, spine, cover, pageEdge, accent, lettering
+        case cloth, spine, cover, pageEdge, accent, lettering, headBoard
     }
 
     static let floatsPerVertex = 9
@@ -144,7 +144,7 @@ struct BookMetalMesh: Sendable {
                 spineCornerRadius: parts.spineCornerRadius,
                 spineWallDepth: (size.z - pageSize.z) / 2,
                 bevelWidth: parts.boardBevelWidth, bevelDepth: parts.boardBevelDepth),
-            as: .cloth)
+            as: .cloth, alternate: .headBoard)
         for face in parts.pageEdgeFaces {
             appendPlane(
                 width: face.width, height: parts.pageEdgeHeight, as: .pageEdge,
@@ -187,28 +187,53 @@ struct BookMetalMesh: Sendable {
         indices += mesh.indices.map { base + $0 }
     }
 
-    /// Adds `data` in `part`. A mesh with face materials, whose quads don't share vertices,
-    /// draws its second material's quads in `alternate`.
+    /// Adds `data` in `part`. When `alternate` is set and `data.faceMaterials` names a material
+    /// per triangle, non-zero faces draw in `alternate` (splitting only boundary vertices so
+    /// shared-vertex meshes never bleed a flat `part` across faces).
     mutating func append(
         _ data: BookWallMeshData, as part: Part, alternate: Part? = nil,
         transform: Transform = .identity
     ) {
-        let base = UInt32(vertices.count / Self.floatsPerVertex)
         let matrix = transform.matrix
+        if let alternate, data.faceMaterials.count * 3 == data.indices.count,
+            !data.faceMaterials.isEmpty
+        {
+            var primary = [UInt32?](repeating: nil, count: data.positions.count)
+            var secondary = [UInt32?](repeating: nil, count: data.positions.count)
+            func emit(_ src: Int, isAlternate: Bool) -> UInt32 {
+                if isAlternate, let existing = secondary[src] { return existing }
+                if !isAlternate, let existing = primary[src] { return existing }
+                let position = matrix * SIMD4<Float>(data.positions[src], 1)
+                let normal = transform.rotation.act(data.normals[src])
+                let uv =
+                    data.textureCoordinates.isEmpty
+                    ? SIMD2<Float>.zero : data.textureCoordinates[src]
+                let dst = UInt32(vertices.count / Self.floatsPerVertex)
+                vertices += [
+                    position.x, position.y, position.z, normal.x, normal.y, normal.z, uv.x, uv.y,
+                    (isAlternate ? alternate : part).rawValue,
+                ]
+                if isAlternate { secondary[src] = dst } else { primary[src] = dst }
+                return dst
+            }
+            for triangle in data.faceMaterials.indices {
+                let isAlternate = data.faceMaterials[triangle] != 0
+                let i = triangle * 3
+                indices.append(emit(Int(data.indices[i]), isAlternate: isAlternate))
+                indices.append(emit(Int(data.indices[i + 1]), isAlternate: isAlternate))
+                indices.append(emit(Int(data.indices[i + 2]), isAlternate: isAlternate))
+            }
+            return
+        }
+        let base = UInt32(vertices.count / Self.floatsPerVertex)
         for index in data.positions.indices {
             let position = matrix * SIMD4<Float>(data.positions[index], 1)
             let normal = transform.rotation.act(data.normals[index])
             let uv =
                 data.textureCoordinates.isEmpty ? SIMD2<Float>.zero : data.textureCoordinates[index]
-            var vertexPart = part
-            if let alternate, data.faceMaterials.indices.contains(index / 4 * 2),
-                data.faceMaterials[index / 4 * 2] != 0
-            {
-                vertexPart = alternate
-            }
             vertices += [
                 position.x, position.y, position.z, normal.x, normal.y, normal.z, uv.x, uv.y,
-                vertexPart.rawValue,
+                part.rawValue,
             ]
         }
         indices += data.indices.map { base + $0 }
@@ -266,23 +291,38 @@ private struct BookMetalFrame {
 }
 
 /// Per-book shader constants. Matches `Book` in BookMetalWall.metal.
-private struct BookMetalBook {
+struct BookMetalBook: Sendable {
     var model = matrix_identity_float4x4
     var cloth = SIMD4<Float>.zero
     var paper = SIMD4<Float>.zero
     var accent = SIMD4<Float>.zero
     var lettering = SIMD4<Float>.zero
-    /// The front board: x and y are the joint's middle and half width across the artwork,
-    /// z is 1 when the board shows cover art and 0 when it is plain cloth, and w is the
-    /// local X boundary (`-pageSize.x / 2`) below which casing cloth takes `headBoard`.
+    /// The front board: x and y are the joint's middle and half width across the artwork, and
+    /// z is 1 when the board shows cover art and 0 when it is plain cloth.
     var cover = SIMD4<Float>.zero
     /// Cover head-edge tint for the 3D top board overhang (`surface.headBoard`), or `cloth`.
     var headBoard = SIMD4<Float>.zero
+
+    init() {}
+
+    init(slot: BookWallLayout.Slot, style: BookWallLocalSpine.Style, hasCover: Bool) {
+        cloth = style.background.linearP3
+        paper = BookWallPageEdges.tint(of: slot.book, accent: style.accent).linearP3
+        accent = SpineSurface.headbandColor(accent: style.accent, cloth: style.background).linearP3
+        lettering = style.foreground.linearP3
+        // Where the joint's shading falls across the front artwork, as shares of its width
+        // from the spine edge: its middle and its half width.
+        cover = [
+            BookWallBookParts.hingeInset / slot.coverWidth,
+            BookWallBookParts.hingeWidth / 2 / slot.coverWidth, hasCover ? 1 : 0, 0,
+        ]
+        headBoard = (style.surface?.headBoardColor ?? style.background).linearP3
+    }
 }
 
 extension StyleColor {
     /// This sRGB color as linear Display P3, the renderer's working space.
-    fileprivate var linearP3: SIMD4<Float> {
+    var linearP3: SIMD4<Float> {
         func linear(_ channel: Double) -> Float {
             Float(channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4))
         }
@@ -317,37 +357,10 @@ final class BookMetalPage {
                 guard let texture = shared.makeTexture(cover, mipmapped: true) else { return nil }
                 coverTexture = texture
             }
-            let parts = BookWallBookParts(slot)
-            let colors = BookMetalPage.hardwareColors(for: style)
-            var uniforms = BookMetalBook()
-            uniforms.cloth = style.background.linearP3
-            uniforms.paper = BookWallPageEdges.tint(of: slot.book, accent: style.accent).linearP3
-            uniforms.accent = colors.headband.linearP3
-            uniforms.lettering = style.foreground.linearP3
-            // Where the joint's shading falls across the front artwork, as shares of its width
-            // from the spine edge: its middle and its half width. `w` marks the head overhang's
-            // inner edge (`-pageSize.x / 2`) in book-local X for `headBoard` tinting.
-            uniforms.cover = [
-                BookWallBookParts.hingeInset / slot.coverWidth,
-                BookWallBookParts.hingeWidth / 2 / slot.coverWidth, coverTexture == nil ? 0 : 1,
-                -parts.pageSize.x / 2,
-            ]
-            uniforms.headBoard = colors.headBoard.linearP3
             self.spine = spine
             self.cover = coverTexture
-            self.uniforms = uniforms
+            self.uniforms = BookMetalBook(slot: slot, style: style, hasCover: coverTexture != nil)
         }
-    }
-
-    /// The resolved 3D headband primary stripe color and head-board overhang tint for `style`,
-    /// shared by `Artwork` uniforms and unit tests.
-    nonisolated static func hardwareColors(for style: BookWallLocalSpine.Style)
-        -> (headband: StyleColor, headBoard: StyleColor)
-    {
-        (
-            headband: SpineSurface.headbandColor(accent: style.accent, cloth: style.background),
-            headBoard: style.surface?.headBoardColor ?? style.background
-        )
     }
 
     /// One book, ready to draw: its mesh, its artwork, and where it rests.
@@ -393,7 +406,6 @@ final class BookMetalPage {
             mesh.appendBox(size: shelfSize, as: .cloth)
             var shelf = BookMetalBook()
             shelf.cloth = BookWallShelfLabel.wood.linearP3
-            shelf.headBoard = shelf.cloth
             var items = [
                 BookMetalRenderer.Item(
                     id: nil, indexStart: 0, indexCount: mesh.indices.count, spine: nil, cover: nil,

@@ -28,7 +28,7 @@ struct Book {
     float4 accent;
     float4 lettering;
     // x: the joint's middle across the front board; y: its half width; z: 1 when the board
-    // shows cover art, 0 when it is plain cloth; w: local X edge of the head board overhang.
+    // shows cover art, 0 when it is plain cloth.
     float4 cover;
     float4 headBoard;
 };
@@ -46,7 +46,6 @@ struct VertexOut {
     float3 normal;
     float2 uv;
     float part [[flat]];
-    float localX;
 };
 
 vertex VertexOut bookVertex(
@@ -60,7 +59,6 @@ vertex VertexOut bookVertex(
     out.normal = (book.model * float4(in.normal, 0)).xyz;
     out.uv = in.uv;
     out.part = in.part;
-    out.localX = in.position.x;
     return out;
 }
 
@@ -76,9 +74,7 @@ fragment float4 bookFragment(
     int part = int(in.part + 0.5);
     float3 albedo = book.cloth.rgb;
     float gloss = 0.03;
-    if (part == 0 && in.localX <= book.cover.w) {
-        albedo = book.headBoard.rgb;
-    } else if (part == 1) {
+    if (part == 1) {
         albedo = spine.sample(trilinear, uv).rgb;
     } else if (part == 2 && book.cover.z > 0.5) {
         albedo = cover.sample(trilinear, uv).rgb;
@@ -94,6 +90,8 @@ fragment float4 bookFragment(
         albedo = book.accent.rgb;
     } else if (part == 5) {
         albedo = book.lettering.rgb;
+    } else if (part == 6) {
+        albedo = book.headBoard.rgb;
     }
 
     float3 normal = normalize(in.normal);

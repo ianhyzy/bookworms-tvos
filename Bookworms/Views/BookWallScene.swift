@@ -1697,8 +1697,8 @@ enum BookWallShelfLabel {
     }
 }
 
-/// Draws a Book Wall spine: flat cloth, the lettering, and the cover's fold onto the spine,
-/// as the iPhone companion's flat cloth spine draws them.
+/// Draws a Book Wall spine: flat cloth or a precomputed `SpineSurface`, the lettering, and (on
+/// solid spines) the cover's fold onto the spine, matching the iPhone and Mac companions.
 enum BookWallSpineTexture {
     /// Spine texture pixels per point at the wall's viewing scale (`slot.pointsPerUnit`), on
     /// both axes, so glyphs keep their proportions on thick books. At twice the screen's

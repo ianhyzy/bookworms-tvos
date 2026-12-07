@@ -27,7 +27,7 @@ enum BookWallLocalSpine {
         var solidRuleColor: StyleColor? {
             guard surface?.isSolidRuled == true else { return nil }
             return SpineSurface.solidRuleColor(
-                cloth: background, ink: foreground, accent: designAccent)
+                cloth: background, ink: foreground, accent: accent)
         }
     }
 
@@ -119,7 +119,8 @@ enum BookWallLocalSpine {
 
     /// Uses the companion design's colors and type when one exists; otherwise samples the cover.
     /// A design whose colors don't parse keeps its type, which `BookWallLayout` measured the
-    /// spine's lettering in, over colors sampled from the cover.
+    /// spine's lettering in, over colors sampled from the cover (dropping any surface and
+    /// `titleLead`, since cover-sampled cloth draws flat).
     static func style(for book: Book, cover: CGImage?, design: SpineDesignV1? = nil) -> Style {
         if let design, let background = try? StyleColor(hex: design.backgroundHex),
             let foreground = try? StyleColor(hex: design.foregroundHex)
@@ -131,9 +132,11 @@ enum BookWallLocalSpine {
         }
         let sampled = style(for: book, samples: cover.flatMap(sampleColors) ?? [])
         guard let design else { return sampled }
+        var fallbackTypography = typography(for: book, design: design)
+        fallbackTypography.titleLead = nil
         return Style(
             background: sampled.background, foreground: sampled.foreground,
-            typography: typography(for: book, design: design))
+            typography: fallbackTypography)
     }
 
     static func style(for book: Book, samples: [StyleColor]) -> Style {

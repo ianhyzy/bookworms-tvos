@@ -173,6 +173,15 @@ enum BookWallHardcoverMesh {
             (2 * (cornerIntervals + 1))..<(ringCount - 1)
         }
 
+        /// The head-end rim segments at `-X`: the board's head rim from the fore-edge corner to
+        /// the spine wall, plus the head-end rim of the spine wall itself. Tagged with material 1
+        /// so `BookMetalMesh` maps only these faces to `.headBoard`.
+        private var headRimRange: ClosedRange<Int>? {
+            guard spineWallDepth != nil else { return nil }
+            let start = 2 * (cornerIntervals + 1) - 1
+            return start...(start + 1)
+        }
+
         init(
             width: Float, height: Float, cornerRadii: SIMD4<Float>, spineWallDepth: Float? = nil
         ) {
@@ -226,10 +235,13 @@ enum BookWallHardcoverMesh {
                 for index in 0..<ringCount {
                     let isSpine = spineRange.contains(index)
                     guard isSpine ? connectsSpine : connectsOtherEdges else { continue }
+                    let material: UInt32 = headRimRange?.contains(index) == true ? 1 : 0
                     let next = UInt32((index + 1) % ringCount)
                     let current = UInt32(index)
-                    appendTriangle(previous + current, previous + next, start + next)
-                    appendTriangle(previous + current, start + next, start + current)
+                    appendTriangle(
+                        previous + current, previous + next, start + next, material: material)
+                    appendTriangle(
+                        previous + current, start + next, start + current, material: material)
                 }
             }
             ringStarts.append(start)
@@ -296,13 +308,18 @@ enum BookWallHardcoverMesh {
             }
         }
 
-        private mutating func appendTriangle(_ first: UInt32, _ second: UInt32, _ third: UInt32) {
+        private mutating func appendTriangle(
+            _ first: UInt32, _ second: UInt32, _ third: UInt32, material: UInt32 = 0
+        ) {
             let origin = data.positions[Int(first)]
             let cross = simd_cross(
                 data.positions[Int(second)] - origin, data.positions[Int(third)] - origin)
             // Collapsed inner corners and adjacent rim rings can share vertices.
             guard simd_length_squared(cross) > 1e-20 else { return }
             data.indices.append(contentsOf: [first, second, third])
+            if spineWallDepth != nil {
+                data.faceMaterials.append(material)
+            }
         }
     }
 }

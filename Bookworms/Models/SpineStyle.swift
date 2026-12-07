@@ -164,22 +164,6 @@ struct SpineStyle: Codable, Hashable, Sendable {
 }
 
 extension SpineStyle {
-    /// Builds a shelf style from a companion `SpineDesignV1` (including one produced by
-    /// `SeriesLookV1.design(for:)`), preserving its accent and optional `SpineSurface`.
-    init?(design: SpineDesignV1) {
-        guard let background = try? StyleColor(hex: design.backgroundHex),
-            let foreground = try? StyleColor(hex: design.foregroundHex)
-        else { return nil }
-        let fontName =
-            design.fontPostScriptName.map(SpineFontPolicy.allowedFontName)
-            ?? SpineFontPolicy.uprightFallback
-        self.init(
-            background: background, foreground: foreground, fontName: fontName,
-            uppercase: design.uppercase, recognizedTitle: true,
-            provenance: design.provenance ?? design.generatorVersion,
-            accent: try? StyleColor(hex: design.accentHex), surface: design.surface)
-    }
-
     /// Decodes a saved, cached, or iCloud style, replacing a blocked font before any view
     /// renders it.
     init(from decoder: any Decoder) throws {
@@ -200,13 +184,20 @@ extension StyleColor {
     /// Parses a strict uppercase `#RRGGBB` string into RGB bytes, as companion records store
     /// colors.
     static func strictRGB(_ hex: String) -> (r: UInt8, g: UInt8, b: UInt8)? {
-        guard hex.count == 7, hex.first == "#",
-            hex.dropFirst().allSatisfy({ ("0"..."9").contains($0) || ("A"..."F").contains($0) }),
-            let number = UInt32(hex.dropFirst(), radix: 16)
+        let bytes = Array(hex.utf8)
+        guard bytes.count == 7, bytes[0] == UInt8(ascii: "#") else { return nil }
+        func nibble(_ byte: UInt8) -> UInt8? {
+            switch byte {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"): byte - UInt8(ascii: "0")
+            case UInt8(ascii: "A")...UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
+            default: nil
+            }
+        }
+        guard let r0 = nibble(bytes[1]), let r1 = nibble(bytes[2]),
+            let g0 = nibble(bytes[3]), let g1 = nibble(bytes[4]),
+            let b0 = nibble(bytes[5]), let b1 = nibble(bytes[6])
         else { return nil }
-        return (
-            r: UInt8((number >> 16) & 255), g: UInt8((number >> 8) & 255), b: UInt8(number & 255)
-        )
+        return (r: (r0 << 4) | r1, g: (g0 << 4) | g1, b: (b0 << 4) | b1)
     }
 
     /// Creates a color from a strict uppercase `#RRGGBB` string, returning `nil` otherwise.

@@ -17,19 +17,16 @@ struct SpineView: View {
         let corner = Self.cornerRadius(thickness: width)
         ZStack {
             // Shadow the book shape only; shadowing the text layers creates costly offscreen passes.
-            // The fill is flat, because the lettering's contrast is checked against this color.
+            // Solid spines fill flat so lettering contrast holds against this color; edge surfaces
+            // draw their precomputed grid above it.
             RoundedRectangle(cornerRadius: corner).fill(style.background.color)
                 .shadow(
                     color: .black.opacity(isFocused ? 0.42 : 0.24), radius: isFocused ? 16 : 5,
                     x: 3, y: isFocused ? 6 : 2)
             if let surface = style.surface,
-                let surfaceImage = SpineSurfaceRenderer.makeImage(
-                    surface: surface, width: Int(height.rounded()), height: Int(width.rounded()))
+                let slices = SpineSurfaceRenderer.makeSlices(surface: surface)
             {
-                Image(decorative: surfaceImage, scale: 1)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: height, height: width)
+                surfaceBackground(slices, length: height, thickness: width)
                     .rotationEffect(.degrees(90))
                     .frame(width: width, height: height)
                     .clipShape(.rect(cornerRadius: corner))
@@ -110,6 +107,29 @@ struct SpineView: View {
         }
         .padding(.leading, lettering.leadingInset)
         .padding(.trailing, lettering.inset)
+    }
+
+    /// Renders tiny native-grid `SpineSurfaceRenderer.Slice` images horizontally (head at left,
+    /// cover hinge edge at top) so the GPU upscales natively without CPU bitmap resampling.
+    private func surfaceBackground(
+        _ slices: [SpineSurfaceRenderer.Slice], length: CGFloat, thickness: CGFloat
+    ) -> some View {
+        let lastIndex = slices.count - 1
+        return HStack(spacing: 0) {
+            ForEach(Array(slices.enumerated()), id: \.offset) { index, slice in
+                let x0 = index == 0 ? 0 : (slice.start * length).rounded()
+                let x1 = index == lastIndex ? length : (slice.end * length).rounded()
+                let sliceWidth = max(0, x1 - x0)
+                if sliceWidth > 0 {
+                    Image(decorative: slice.image, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: sliceWidth, height: thickness)
+                        .clipped()
+                }
+            }
+        }
+        .frame(width: length, height: thickness)
     }
 
     /// Subtle head/tail hairline rules (omitted on stamped thick books) and center separator dot
