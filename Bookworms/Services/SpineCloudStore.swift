@@ -61,13 +61,13 @@ struct SpineSurface: Codable, Hashable, Sendable {
     /// (when `grid == nil`) or against the title-zone and tail-zone `grid` cells.
     func isValid(foreground: StyleColor, background: StyleColor) -> Bool {
         guard ["extendedEdge", "bandedEdge", "solidRuled"].contains(style),
-            headBoard.map({ SpineDesignV1.color($0) != nil }) ?? true,
+            headBoard.map({ StyleColor(strictHex: $0) != nil }) ?? true,
             titleLead.map({ $0.isFinite && (0.10...0.28).contains($0) }) ?? true
         else { return false }
 
         let tailInk: StyleColor
         if let authorInk {
-            guard let parsed = SpineDesignV1.color(authorInk) else { return false }
+            guard let parsed = StyleColor(strictHex: authorInk) else { return false }
             tailInk = parsed
         } else {
             tailInk = foreground
@@ -91,7 +91,7 @@ struct SpineSurface: Codable, Hashable, Sendable {
         guard let grid, let columns, (1...256).contains(grid.count), columns >= 1,
             grid.count.isMultiple(of: columns)
         else { return false }
-        let cells = grid.compactMap(SpineDesignV1.color)
+        let cells = grid.compactMap(StyleColor.init(strictHex:))
         guard cells.count == grid.count else { return false }
         let rows = cells.count / columns
 
@@ -205,9 +205,9 @@ struct SpineDesignV1: Codable, Equatable, Sendable {
             [400, 500, 600, 700].contains(weight),
             instanceWeight.map({ (100...900).contains($0) && $0.isMultiple(of: 100) }) ?? true,
             [fontFamily, fontPostScriptName, provenance].allSatisfy(Self.isShortLine),
-            let background = Self.color(backgroundHex),
-            let foreground = Self.color(foregroundHex),
-            Self.color(accentHex) != nil
+            let background = StyleColor(strictHex: backgroundHex),
+            let foreground = StyleColor(strictHex: foregroundHex),
+            StyleColor(strictHex: accentHex) != nil
         else { return false }
         if let surface {
             return surface.isValid(foreground: foreground, background: background)
@@ -219,13 +219,6 @@ struct SpineDesignV1: Codable, Equatable, Sendable {
     static func isShortLine(_ value: String?) -> Bool {
         guard let value else { return true }
         return (1...80).contains(value.count) && !value.contains(where: \.isNewline)
-    }
-
-    fileprivate static func color(_ hex: String) -> StyleColor? {
-        guard hex.count == 7, hex.first == "#",
-            hex.dropFirst().allSatisfy({ $0.isASCIIUppercaseHexDigit })
-        else { return nil }
-        return try? StyleColor(hex: hex)
     }
 
     /// The model that made the design and its tier, best 3, named as the iPhone and Mac name it
@@ -478,10 +471,7 @@ struct SeriesLinkV1: Codable, Equatable, Sendable {
 
 extension Character {
     fileprivate var isASCIIHexDigit: Bool {
-        isASCIIUppercaseHexDigit || ("0"..."9").contains(self) || ("a"..."f").contains(self)
-    }
-    fileprivate var isASCIIUppercaseHexDigit: Bool {
-        ("0"..."9").contains(self) || ("A"..."F").contains(self)
+        ("0"..."9").contains(self) || ("A"..."F").contains(self) || ("a"..."f").contains(self)
     }
 }
 

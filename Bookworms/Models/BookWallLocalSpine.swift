@@ -11,11 +11,24 @@ enum BookWallLocalSpine {
         let typography: Typography
         /// The companion design's accent, or `nil` for a style without one.
         var designAccent: StyleColor? = nil
+        /// Optional precomputed edge or ruled surface from a companion design or series look.
+        var surface: SpineSurface? = nil
 
         /// The color of a five-star book's sprayed edges and of its headband's second stripe,
         /// as on the iPhone: the design's accent, else the lettering mixed 45 percent toward
         /// the cloth, as the iPhone's look without a design mixes it.
         var accent: StyleColor { designAccent ?? foreground.mixed(with: background, 0.45) }
+
+        /// Ink color for the tail author name and tail format icon.
+        var authorColor: StyleColor { surface?.authorInkColor ?? foreground }
+
+        /// Hairline rule and center separator dot tint for `"solidRuled"` spines, or `nil`
+        /// otherwise.
+        var solidRuleColor: StyleColor? {
+            guard surface?.isSolidRuled == true else { return nil }
+            return SpineSurface.solidRuleColor(
+                cloth: background, ink: foreground, accent: accent)
+        }
     }
 
     /// The spine's face and title case.
@@ -37,6 +50,9 @@ enum BookWallLocalSpine {
         /// Whether the system face draws at its condensed width, for a design in a condensed
         /// sans family whose face isn't loaded, as on the iPhone.
         var isCondensed = false
+        /// Optional fraction of spine length from the head past a decorative top band
+        /// (`SpineSurface.titleLead`).
+        var titleLead: Double? = nil
 
         /// The stand-in's registered face nearest `weight`, else `fontName`, else the system
         /// face for `typeface`, `weight`, and width.
@@ -90,7 +106,8 @@ enum BookWallLocalSpine {
             standInFamily: standIn, typeface: design.typeface, weight: design.weight,
             uppercase: design.uppercase, family: standIn == nil ? request?.family : nil,
             familyWeight: standIn == nil ? request?.weight : nil,
-            isCondensed: design.fontFamily.map(condensedFamilies.contains) ?? false)
+            isCondensed: design.fontFamily.map(condensedFamilies.contains) ?? false,
+            titleLead: design.surface?.titleLead)
     }
 
     /// The Google Fonts families the iPhone companion's catalog files as condensed sans
@@ -102,7 +119,8 @@ enum BookWallLocalSpine {
 
     /// Uses the companion design's colors and type when one exists; otherwise samples the cover.
     /// A design whose colors don't parse keeps its type, which `BookWallLayout` measured the
-    /// spine's lettering in, over colors sampled from the cover.
+    /// spine's lettering in, over colors sampled from the cover (dropping any surface and
+    /// `titleLead`, since cover-sampled cloth draws flat).
     static func style(for book: Book, cover: CGImage?, design: SpineDesignV1? = nil) -> Style {
         if let design, let background = try? StyleColor(hex: design.backgroundHex),
             let foreground = try? StyleColor(hex: design.foregroundHex)
@@ -110,13 +128,15 @@ enum BookWallLocalSpine {
             return Style(
                 background: background, foreground: foreground,
                 typography: typography(for: book, design: design),
-                designAccent: try? StyleColor(hex: design.accentHex))
+                designAccent: try? StyleColor(hex: design.accentHex), surface: design.surface)
         }
         let sampled = style(for: book, samples: cover.flatMap(sampleColors) ?? [])
         guard let design else { return sampled }
+        var fallbackTypography = typography(for: book, design: design)
+        fallbackTypography.titleLead = nil
         return Style(
             background: sampled.background, foreground: sampled.foreground,
-            typography: typography(for: book, design: design))
+            typography: fallbackTypography)
     }
 
     static func style(for book: Book, samples: [StyleColor]) -> Style {

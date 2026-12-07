@@ -133,6 +133,19 @@ struct SpineStyle: Codable, Hashable, Sendable {
     var uppercase: Bool
     var recognizedTitle: Bool
     var provenance: String
+    /// Optional companion accent color, used by `"solidRuled"` hairlines and separator dots.
+    var accent: StyleColor? = nil
+    /// Optional precomputed edge or ruled surface from a companion design or series look.
+    var surface: SpineSurface? = nil
+
+    /// Ink color for the tail author name and tail format icon.
+    var authorColor: StyleColor { surface?.authorInkColor ?? foreground }
+
+    /// Hairline rule and center separator dot tint for `"solidRuled"` spines, or `nil` otherwise.
+    var solidRuleColor: StyleColor? {
+        guard surface?.isSolidRuled == true else { return nil }
+        return SpineSurface.solidRuleColor(cloth: background, ink: foreground, accent: accent)
+    }
 
     static func fallback(for book: Book) -> SpineStyle {
         let palettes = [
@@ -162,10 +175,38 @@ extension SpineStyle {
         uppercase = try container.decode(Bool.self, forKey: .uppercase)
         recognizedTitle = try container.decode(Bool.self, forKey: .recognizedTitle)
         provenance = try container.decode(String.self, forKey: .provenance)
+        accent = try container.decodeIfPresent(StyleColor.self, forKey: .accent)
+        surface = try container.decodeIfPresent(SpineSurface.self, forKey: .surface)
     }
 }
 
 extension StyleColor {
+    /// Parses a strict uppercase `#RRGGBB` string into RGB bytes, as companion records store
+    /// colors.
+    static func strictRGB(_ hex: String) -> (r: UInt8, g: UInt8, b: UInt8)? {
+        let bytes = Array(hex.utf8)
+        guard bytes.count == 7, bytes[0] == UInt8(ascii: "#") else { return nil }
+        func nibble(_ byte: UInt8) -> UInt8? {
+            switch byte {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"): byte - UInt8(ascii: "0")
+            case UInt8(ascii: "A")...UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
+            default: nil
+            }
+        }
+        guard let r0 = nibble(bytes[1]), let r1 = nibble(bytes[2]),
+            let g0 = nibble(bytes[3]), let g1 = nibble(bytes[4]),
+            let b0 = nibble(bytes[5]), let b1 = nibble(bytes[6])
+        else { return nil }
+        return (r: (r0 << 4) | r1, g: (g0 << 4) | g1, b: (b0 << 4) | b1)
+    }
+
+    /// Creates a color from a strict uppercase `#RRGGBB` string, returning `nil` otherwise.
+    init?(strictHex: String) {
+        guard let rgb = Self.strictRGB(strictHex) else { return nil }
+        self.init(
+            red: Double(rgb.r) / 255, green: Double(rgb.g) / 255, blue: Double(rgb.b) / 255)
+    }
+
     init(hex: String) throws {
         let value = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
         guard value.count == 6, let number = UInt32(value, radix: 16) else {

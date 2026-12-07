@@ -30,6 +30,7 @@ struct Book {
     // x: the joint's middle across the front board; y: its half width; z: 1 when the board
     // shows cover art, 0 when it is plain cloth.
     float4 cover;
+    float4 headBoard;
 };
 
 struct VertexIn {
@@ -89,6 +90,8 @@ fragment float4 bookFragment(
         albedo = book.accent.rgb;
     } else if (part == 5) {
         albedo = book.lettering.rgb;
+    } else if (part == 6) {
+        albedo = book.headBoard.rgb;
     }
 
     float3 normal = normalize(in.normal);

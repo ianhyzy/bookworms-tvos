@@ -1697,8 +1697,8 @@ enum BookWallShelfLabel {
     }
 }
 
-/// Draws a Book Wall spine: flat cloth, the lettering, and the cover's fold onto the spine,
-/// as the iPhone companion's flat cloth spine draws them.
+/// Draws a Book Wall spine: flat cloth or a precomputed `SpineSurface`, the lettering, and (on
+/// solid spines) the cover's fold onto the spine, matching the iPhone and Mac companions.
 enum BookWallSpineTexture {
     /// Spine texture pixels per point at the wall's viewing scale (`slot.pointsPerUnit`), on
     /// both axes, so glyphs keep their proportions on thick books. At twice the screen's
@@ -1736,10 +1736,17 @@ enum BookWallSpineTexture {
         let image = UIGraphicsImageRenderer(size: size, format: format)
             .image { context in
                 context.cgContext.scaleBy(x: size.width / length, y: size.height / thickness)
+                if let ruleColor = style.solidRuleColor {
+                    let rules = SpineSurface.RuleLayout(
+                        book: slot.book, length: length, thickness: thickness,
+                        lettering: slot.lettering)
+                    drawSolidRules(
+                        rules, color: ruleColor, thickness: thickness, in: context.cgContext)
+                }
                 draw(slot.lettering, of: slot.book, style: style, thickness: thickness)
                 if slot.book.format != nil {
                     drawFormatIcon(
-                        for: slot.book, ink: style.foreground, fontStyle: fontStyle,
+                        for: slot.book, ink: style.authorColor, fontStyle: fontStyle,
                         pixelsPerPoint: size.height / thickness,
                         center: CGPoint(
                             x: SpineTextMetrics.formatIconCenter(
@@ -1748,6 +1755,28 @@ enum BookWallSpineTexture {
                 }
             }
         return image.cgImage
+    }
+
+    private static func drawSolidRules(
+        _ rules: SpineSurface.RuleLayout, color: StyleColor, thickness: CGFloat,
+        in context: CGContext
+    ) {
+        color.uiColor.withAlphaComponent(SpineSurface.RuleLayout.ruleOpacity).setFill()
+        let ruleY = (thickness - rules.ruleHeight) / 2
+        for x in [rules.headRuleX, rules.tailRuleX].compactMap(\.self) {
+            context.fill(
+                CGRect(
+                    x: x - SpineSurface.RuleLayout.ruleWidth / 2, y: ruleY,
+                    width: SpineSurface.RuleLayout.ruleWidth, height: rules.ruleHeight))
+        }
+        if let dotX = rules.dotCenterX {
+            color.uiColor.withAlphaComponent(SpineSurface.RuleLayout.dotOpacity).setFill()
+            let radius = rules.dotDiameter / 2
+            context.fillEllipse(
+                in: CGRect(
+                    x: dotX - radius, y: thickness / 2 - radius,
+                    width: rules.dotDiameter, height: rules.dotDiameter))
+        }
     }
 
     /// Draws `lettering` in a row `thickness` points across, as `SpineView`'s lettering row
@@ -1760,6 +1789,7 @@ enum BookWallSpineTexture {
         thickness: CGFloat
     ) {
         let ink = style.foreground.uiColor
+        let authorInk = style.authorColor.uiColor
         let titleFont = style.typography.font(size: lettering.titleSize)
         let titleLines = lettering.title.components(separatedBy: "\n")
         // Each line's box is centered on its pitch, then shifted, as `SpineView` frames it.
@@ -1775,7 +1805,7 @@ enum BookWallSpineTexture {
                     blue: HouseOfLeaves.lettering(on: style.background, ink: style.foreground).blue,
                     glows: false)
             )
-            .draw(at: CGPoint(x: lettering.inset, y: y))
+            .draw(at: CGPoint(x: lettering.leadingInset, y: y))
             y += lettering.titlePitch
         }
         let authorFont = style.typography.font(size: lettering.authorSize)
@@ -1791,11 +1821,13 @@ enum BookWallSpineTexture {
                         y: (thickness - authorFont.lineHeight) / 2, width: lettering.authorWidth,
                         height: authorFont.lineHeight),
                     withAttributes: [
-                        .font: authorFont, .foregroundColor: ink, .paragraphStyle: paragraph,
+                        .font: authorFont, .foregroundColor: authorInk, .paragraphStyle: paragraph,
                     ])
             return
         }
-        let attributes: [NSAttributedString.Key: Any] = [.font: authorFont, .foregroundColor: ink]
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: authorFont, .foregroundColor: authorInk,
+        ]
         let authorLines = lettering.author.components(separatedBy: "\n")
         y = (thickness - CGFloat(authorLines.count) * authorFont.lineHeight) / 2
         for line in authorLines {
@@ -1839,13 +1871,15 @@ enum BookWallSpineTexture {
         context.restoreGState()
     }
 
-    /// Composites the lettering over flat cloth, for an opaque, lit spine surface: the cloth's
-    /// relief along the boards' edges and, on a thick book, blind-stamped bands, as `SpineView`
-    /// draws them; then the lettering; then the cover's `edgeColors` (head to tail) folding
-    /// over the front joint at half strength. Lit lettering reads about 10% dimmer than unlit
-    /// lettering, so a light additive pass brightens it.
+    /// Composites the lettering over flat cloth (or a precomputed `SpineSurface` grid), for an
+    /// opaque, lit spine surface: the cloth's relief along the boards' edges and, on a thick book,
+    /// blind-stamped bands, as `SpineView` draws them; then the lettering; then, on solid spines,
+    /// the cover's `edgeColors` (head to tail) folding over the front joint at half strength.
+    /// Edge surfaces (`"extendedEdge"`, `"bandedEdge"`) suppress the joint fold. Lit lettering
+    /// reads about 10% dimmer than unlit lettering, so a light additive pass brightens it.
     static func filled(
-        _ lettering: CGImage, book: Book, cloth: StyleColor, edgeColors: [StyleColor]
+        _ lettering: CGImage, book: Book, cloth: StyleColor, edgeColors: [StyleColor],
+        surface: SpineSurface? = nil
     ) -> CGImage? {
         let size = CGSize(width: lettering.width, height: lettering.height)
         let format = UIGraphicsImageRendererFormat()
@@ -1855,8 +1889,15 @@ enum BookWallSpineTexture {
         let image = UIGraphicsImageRenderer(size: size, format: format)
             .image { context in
                 let cg = context.cgContext
-                cloth.uiColor.setFill()
-                context.fill(CGRect(origin: .zero, size: size))
+                if let surface,
+                    let surfaceImage = SpineSurfaceRenderer.makeImage(
+                        surface: surface, width: lettering.width, height: lettering.height)
+                {
+                    UIImage(cgImage: surfaceImage).draw(in: CGRect(origin: .zero, size: size))
+                } else {
+                    cloth.uiColor.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                }
                 let shade = SpineView.relief(on: cloth)
                 drawGradient(
                     [
@@ -1883,10 +1924,12 @@ enum BookWallSpineTexture {
                 image.draw(in: CGRect(origin: .zero, size: size))
                 image.draw(
                     in: CGRect(origin: .zero, size: size), blendMode: .plusLighter, alpha: 0.1)
-                drawFold(
-                    edgeColors, opacity: 0.5,
-                    in: CGRect(x: 0, y: 0, width: size.width, height: size.height * foldShare),
-                    jointAtLeft: false, context: cg)
+                if surface?.suppressesCoverFold != true {
+                    drawFold(
+                        edgeColors, opacity: 0.5,
+                        in: CGRect(x: 0, y: 0, width: size.width, height: size.height * foldShare),
+                        jointAtLeft: false, context: cg)
+                }
             }
         return image.cgImage
     }

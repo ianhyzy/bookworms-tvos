@@ -17,15 +17,31 @@ struct SpineView: View {
         let corner = Self.cornerRadius(thickness: width)
         ZStack {
             // Shadow the book shape only; shadowing the text layers creates costly offscreen passes.
-            // The fill is flat, because the lettering's contrast is checked against this color.
+            // Solid spines fill flat so lettering contrast holds against this color; edge surfaces
+            // draw their precomputed grid above it.
             RoundedRectangle(cornerRadius: corner).fill(style.background.color)
                 .shadow(
                     color: .black.opacity(isFocused ? 0.42 : 0.24), radius: isFocused ? 16 : 5,
                     x: 3, y: isFocused ? 6 : 2)
+            if let surface = style.surface,
+                let slices = SpineSurfaceRenderer.makeSlices(surface: surface)
+            {
+                surfaceBackground(slices, length: height, thickness: width)
+                    .rotationEffect(.degrees(90))
+                    .frame(width: width, height: height)
+                    .clipShape(.rect(cornerRadius: corner))
+            }
             relief.clipShape(.rect(cornerRadius: corner))
             if Self.stamps(book) {
                 Self.stampedBands(on: style.background, length: height, thickness: width)
                     .padding(.horizontal, width * 0.1)
+            }
+            if let ruleColor = style.solidRuleColor {
+                let rules = SpineSurface.RuleLayout(
+                    book: book, length: height, thickness: width, lettering: lettering)
+                solidRulesOverlay(rules, color: ruleColor, length: height, thickness: width)
+                    .rotationEffect(.degrees(90))
+                    .frame(width: width, height: height)
             }
             // Lettered lying flat, head on the left, then turned to read top to bottom.
             letteringRow
@@ -41,7 +57,7 @@ struct SpineView: View {
                 Image(systemName: book.formatSymbol)
                     .symbolRenderingMode(.hierarchical)
                     .appFont(size: SpineTextMetrics.formatIconSize)
-                    .foregroundStyle(style.foreground.color)
+                    .foregroundStyle(style.authorColor.color)
                     .frame(width: width, height: SpineTextMetrics.formatIconSize)
                     .padding(
                         .bottom,
@@ -85,10 +101,61 @@ struct SpineView: View {
             Spacer(minLength: 0)
             authorText
                 .font(SpineTextMetrics.font(name: lettering.fontName, size: lettering.authorSize))
+                .foregroundStyle(style.authorColor.color)
                 .textRenderer(SpineTextRenderer(fontSize: lettering.authorSize))
                 .frame(width: lettering.authorWidth, alignment: .trailing)
         }
-        .padding(.horizontal, lettering.inset)
+        .padding(.leading, lettering.leadingInset)
+        .padding(.trailing, lettering.inset)
+    }
+
+    /// Renders tiny native-grid `SpineSurfaceRenderer.Slice` images horizontally (head at left,
+    /// cover hinge edge at top) so the GPU upscales natively without CPU bitmap resampling.
+    private func surfaceBackground(
+        _ slices: [SpineSurfaceRenderer.Slice], length: CGFloat, thickness: CGFloat
+    ) -> some View {
+        let lastIndex = slices.count - 1
+        return HStack(spacing: 0) {
+            ForEach(Array(slices.enumerated()), id: \.offset) { index, slice in
+                let x0 = index == 0 ? 0 : (slice.start * length).rounded()
+                let x1 = index == lastIndex ? length : (slice.end * length).rounded()
+                let sliceWidth = max(0, x1 - x0)
+                if sliceWidth > 0 {
+                    Image(decorative: slice.image, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: sliceWidth, height: thickness)
+                        .clipped()
+                }
+            }
+        }
+        .frame(width: length, height: thickness)
+    }
+
+    /// Subtle head/tail hairline rules (omitted on stamped thick books) and center separator dot
+    /// (omitted when the title-to-author gap is tight) for `"solidRuled"` spines, laid flat before
+    /// rotating upright.
+    private func solidRulesOverlay(
+        _ rules: SpineSurface.RuleLayout, color: StyleColor, length: CGFloat, thickness: CGFloat
+    ) -> some View {
+        ZStack(alignment: .leading) {
+            ForEach(
+                Array([rules.headRuleX, rules.tailRuleX].compactMap(\.self).enumerated()),
+                id: \.offset
+            ) { _, x in
+                Rectangle()
+                    .fill(color.color.opacity(SpineSurface.RuleLayout.ruleOpacity))
+                    .frame(width: SpineSurface.RuleLayout.ruleWidth, height: rules.ruleHeight)
+                    .position(x: x, y: thickness / 2)
+            }
+            if let dotX = rules.dotCenterX {
+                Circle()
+                    .fill(color.color.opacity(SpineSurface.RuleLayout.dotOpacity))
+                    .frame(width: rules.dotDiameter, height: rules.dotDiameter)
+                    .position(x: dotX, y: thickness / 2)
+            }
+        }
+        .frame(width: length, height: thickness)
     }
 
     /// The author's lines, centered on each other, or a surname that doesn't fit, truncated.
