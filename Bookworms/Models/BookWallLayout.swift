@@ -421,12 +421,13 @@ struct BookWallLayout: Sendable {
         thickness: Float, pointsPerUnit: Float
     ) -> CGFloat {
         let text = SpineTextMetrics.text(of: book, uppercase: typography.uppercase)
+        let spineLength = CGFloat(length * pointsPerUnit)
+        let spineThickness = CGFloat(thickness * pointsPerUnit)
         return SpineTextMetrics.growthTitleSize(
             title: text.title, author: text.author, font: { typography.font(size: $0) },
             length: SpineTextMetrics.letteredLength(
-                for: book, length: CGFloat(length * pointsPerUnit),
-                thickness: CGFloat(thickness * pointsPerUnit)),
-            thickness: CGFloat(thickness * pointsPerUnit))
+                for: book, length: spineLength, thickness: spineThickness),
+            thickness: spineThickness, spineLength: spineLength, titleLead: typography.titleLead)
     }
 
     /// `book`'s lettering on a spine `length` by `thickness` scene units in `typography`,
@@ -437,13 +438,14 @@ struct BookWallLayout: Sendable {
         thickness: Float, pointsPerUnit: Float
     ) -> SpineLettering {
         let text = SpineTextMetrics.text(of: book, uppercase: typography.uppercase)
+        let spineLength = CGFloat(length * pointsPerUnit)
+        let spineThickness = CGFloat(thickness * pointsPerUnit)
         return SpineTextMetrics.measure(
             title: text.title, author: text.author,
             fontName: typography.loadedFont(size: SpineTextMetrics.minimumTitleSize)?.fontName,
             font: { typography.font(size: $0) },
             length: SpineTextMetrics.letteredLength(
-                for: book, length: CGFloat(length * pointsPerUnit),
-                thickness: CGFloat(thickness * pointsPerUnit)),
-            thickness: CGFloat(thickness * pointsPerUnit))
+                for: book, length: spineLength, thickness: spineThickness),
+            thickness: spineThickness, spineLength: spineLength, titleLead: typography.titleLead)
     }
 }

@@ -272,9 +272,12 @@ private struct BookMetalBook {
     var paper = SIMD4<Float>.zero
     var accent = SIMD4<Float>.zero
     var lettering = SIMD4<Float>.zero
-    /// The front board: x and y are the joint's middle and half width across the artwork, and
-    /// z is 1 when the board shows cover art and 0 when it is plain cloth.
+    /// The front board: x and y are the joint's middle and half width across the artwork,
+    /// z is 1 when the board shows cover art and 0 when it is plain cloth, and w is the
+    /// local X boundary (`-pageSize.x / 2`) below which casing cloth takes `headBoard`.
     var cover = SIMD4<Float>.zero
+    /// Cover head-edge tint for the 3D top board overhang (`surface.headBoard`), or `cloth`.
+    var headBoard = SIMD4<Float>.zero
 }
 
 extension StyleColor {
@@ -314,21 +317,37 @@ final class BookMetalPage {
                 guard let texture = shared.makeTexture(cover, mipmapped: true) else { return nil }
                 coverTexture = texture
             }
+            let parts = BookWallBookParts(slot)
+            let colors = BookMetalPage.hardwareColors(for: style)
             var uniforms = BookMetalBook()
             uniforms.cloth = style.background.linearP3
             uniforms.paper = BookWallPageEdges.tint(of: slot.book, accent: style.accent).linearP3
-            uniforms.accent = style.accent.linearP3
+            uniforms.accent = colors.headband.linearP3
             uniforms.lettering = style.foreground.linearP3
             // Where the joint's shading falls across the front artwork, as shares of its width
-            // from the spine edge: its middle and its half width.
+            // from the spine edge: its middle and its half width. `w` marks the head overhang's
+            // inner edge (`-pageSize.x / 2`) in book-local X for `headBoard` tinting.
             uniforms.cover = [
                 BookWallBookParts.hingeInset / slot.coverWidth,
-                BookWallBookParts.hingeWidth / 2 / slot.coverWidth, coverTexture == nil ? 0 : 1, 0,
+                BookWallBookParts.hingeWidth / 2 / slot.coverWidth, coverTexture == nil ? 0 : 1,
+                -parts.pageSize.x / 2,
             ]
+            uniforms.headBoard = colors.headBoard.linearP3
             self.spine = spine
             self.cover = coverTexture
             self.uniforms = uniforms
         }
+    }
+
+    /// The resolved 3D headband primary stripe color and head-board overhang tint for `style`,
+    /// shared by `Artwork` uniforms and unit tests.
+    nonisolated static func hardwareColors(for style: BookWallLocalSpine.Style)
+        -> (headband: StyleColor, headBoard: StyleColor)
+    {
+        (
+            headband: SpineSurface.headbandColor(accent: style.accent, cloth: style.background),
+            headBoard: style.surface?.headBoardColor ?? style.background
+        )
     }
 
     /// One book, ready to draw: its mesh, its artwork, and where it rests.
@@ -374,6 +393,7 @@ final class BookMetalPage {
             mesh.appendBox(size: shelfSize, as: .cloth)
             var shelf = BookMetalBook()
             shelf.cloth = BookWallShelfLabel.wood.linearP3
+            shelf.headBoard = shelf.cloth
             var items = [
                 BookMetalRenderer.Item(
                     id: nil, indexStart: 0, indexCount: mesh.indices.count, spine: nil, cover: nil,

@@ -16,7 +16,11 @@ struct SpineLettering: Equatable, Sendable {
     /// The title's lines, joined by line breaks. Lines break only between words.
     let title: String
     let titleSize: CGFloat
+    /// The width allocated to the title block along the spine.
     let titleWidth: CGFloat
+    /// The actual drawn width of the title's widest line, used to center the `"solidRuled"`
+    /// separator dot in the visual gap between title and author.
+    let titleTextWidth: CGFloat
     /// The height each title line takes: its font's line height, or less where the letters of a
     /// title on two or three lines fill the box.
     let titlePitch: CGFloat
@@ -33,7 +37,10 @@ struct SpineLettering: Equatable, Sendable {
     /// The length along the spine that the lettering takes: the spine's length less the format
     /// icon's room at the tail.
     let length: CGFloat
-    /// The margin at each end of `length`.
+    /// The margin at the head end of `length`, shifted past a top cap when `SpineSurface.titleLead`
+    /// is set.
+    let leadingInset: CGFloat
+    /// The margin at the tail end of `length`.
     let inset: CGFloat
 }
 
@@ -124,7 +131,8 @@ enum SpineTextMetrics {
             title: spine.title, author: spine.author, fontName: style.fontName,
             length: letteredLength(
                 for: book, length: dimensions.height, thickness: dimensions.width),
-            thickness: dimensions.width)
+            thickness: dimensions.width, spineLength: dimensions.height,
+            titleLead: style.surface?.titleLead)
     }
 
     private struct Key: Hashable {
@@ -134,6 +142,8 @@ enum SpineTextMetrics {
         let length: CGFloat
         let thickness: CGFloat
         let maximumLines: Int
+        let spineLength: CGFloat
+        let titleLead: Double?
     }
     private static var letterings: [Key: SpineLettering] = [:]
 
@@ -142,19 +152,20 @@ enum SpineTextMetrics {
     /// lines can't reach `minimumTitleSize`.
     static func lettering(
         title: String, author: String, fontName: String, length: CGFloat, thickness: CGFloat,
-        maximumLines: Int = 3
+        maximumLines: Int = 3, spineLength: CGFloat? = nil, titleLead: Double? = nil
     ) -> SpineLettering {
         let resolved = UIFont(name: fontName, size: minimumTitleSize)?.fontName
+        let fullLength = spineLength ?? length
         let key = Key(
             title: title, author: author, font: resolved, length: length, thickness: thickness,
-            maximumLines: maximumLines)
+            maximumLines: maximumLines, spineLength: fullLength, titleLead: titleLead)
         if let saved = letterings[key] { return saved }
         let measurement = PerformanceDiagnostics.begin("TypographyMiss")
         defer { measurement.end() }
         let result = measure(
             title: title, author: author, fontName: resolved,
             font: { uiFont(name: resolved, size: $0) }, length: length, thickness: thickness,
-            maximumLines: maximumLines)
+            maximumLines: maximumLines, spineLength: fullLength, titleLead: titleLead)
         if letterings.count >= 4096 { letterings.removeAll(keepingCapacity: true) }
         letterings[key] = result
         return result
@@ -165,13 +176,15 @@ enum SpineTextMetrics {
     /// result. Uncached, and safe off the main actor, so Book Wall measures while it prepares.
     nonisolated static func measure(
         title: String, author: String, fontName: String?, font: @escaping (CGFloat) -> UIFont,
-        length: CGFloat, thickness: CGFloat, maximumLines: Int = 3
+        length: CGFloat, thickness: CGFloat, maximumLines: Int = 3, spineLength: CGFloat? = nil,
+        titleLead: Double? = nil
     ) -> SpineLettering {
         let font = cached(font)
         func rule(_ lines: Int) -> SpineLettering {
             LetteringRule(
                 fontName: fontName, font: font, title: title, author: author, length: length,
-                thickness: thickness, maximumLines: lines
+                thickness: thickness, maximumLines: lines, spineLength: spineLength,
+                titleLead: titleLead
             )
             .lettering()
         }
@@ -197,11 +210,12 @@ enum SpineTextMetrics {
     /// draw it smaller than this size.
     nonisolated static func growthTitleSize(
         title: String, author: String, font: @escaping (CGFloat) -> UIFont, length: CGFloat,
-        thickness: CGFloat
+        thickness: CGFloat, spineLength: CGFloat? = nil, titleLead: Double? = nil
     ) -> CGFloat {
         LetteringRule(
             fontName: nil, font: cached(font), title: title, author: author, length: length,
-            thickness: thickness, maximumLines: 2, sizesByLineBoxes: true
+            thickness: thickness, maximumLines: 2, sizesByLineBoxes: true,
+            spineLength: spineLength, titleLead: titleLead
         )
         .lettering().titleSize
     }
@@ -257,7 +271,8 @@ enum SpineTextMetrics {
                 font: { uiFont(name: resolved, size: $0) },
                 length: letteredLength(
                     for: book, length: dimensions.height, thickness: dimensions.width),
-                thickness: dimensions.width) >= minimumTitleSize
+                thickness: dimensions.width, spineLength: dimensions.height,
+                titleLead: style.surface?.titleLead) >= minimumTitleSize
         }
         var dimensions = natural
         while !reads(dimensions), dimensions.height < maximumHeight {
@@ -313,6 +328,7 @@ private struct LetteringRule {
     /// Whether the title takes the larger of one line and two sized by their line boxes, with
     /// no preference for one line and no fill: `SpineTextMetrics.growthTitleSize`.
     let sizesByLineBoxes: Bool
+    let leadingInset: CGFloat
     let inset: CGFloat
     /// The row's height and the title's starting size.
     let box: CGFloat
@@ -326,7 +342,8 @@ private struct LetteringRule {
 
     init(
         fontName: String?, font: @escaping (CGFloat) -> UIFont, title: String, author: String,
-        length: CGFloat, thickness: CGFloat, maximumLines: Int, sizesByLineBoxes: Bool = false
+        length: CGFloat, thickness: CGFloat, maximumLines: Int, sizesByLineBoxes: Bool = false,
+        spineLength: CGFloat? = nil, titleLead: Double? = nil
     ) {
         self.fontName = fontName
         makeFont = font
@@ -335,7 +352,10 @@ private struct LetteringRule {
         self.length = length
         self.maximumLines = maximumLines
         self.sizesByLineBoxes = sizesByLineBoxes
-        inset = length * 0.035 + thickness * 0.25
+        let baseInset = length * 0.035 + thickness * 0.25
+        inset = baseInset
+        let fullLength = spineLength ?? length
+        leadingInset = titleLead.map { max(baseInset, fullLength * CGFloat($0)) } ?? baseInset
         box = thickness * 0.88
         spacing = thickness * 0.3
         authorShare = length * 0.24
@@ -343,7 +363,7 @@ private struct LetteringRule {
         least = max(
             SpineTextMetrics.minimumAuthorSize, min(length * 0.04, max(7, thickness * 0.275)))
         large = max(least, min(length * 0.04, thickness * 0.5))
-        width = max(0, length - 2 * inset)
+        width = max(0, length - leadingInset - inset)
     }
 
     struct Author {
@@ -380,12 +400,15 @@ private struct LetteringRule {
         let lead = max(
             SpineTextMetrics.minimumAuthorSize, chosen.title.size - SpineTextMetrics.titleLead)
         if chosen.author.size > lead { chosen = row(large: false, least: lead) }
+        let titleTextWidth = min(
+            chosen.titleWidth, widest(chosen.title.lines, size: chosen.title.size))
         return SpineLettering(
             fontName: fontName, title: chosen.title.lines.joined(separator: "\n"),
             titleSize: chosen.title.size, titleWidth: chosen.titleWidth,
-            titlePitch: chosen.title.pitch, titleShift: chosen.title.shift,
-            author: chosen.author.text, authorSize: chosen.author.size,
-            authorWidth: chosen.author.width, authorFits: chosen.author.fits, length: length,
+            titleTextWidth: titleTextWidth, titlePitch: chosen.title.pitch,
+            titleShift: chosen.title.shift, author: chosen.author.text,
+            authorSize: chosen.author.size, authorWidth: chosen.author.width,
+            authorFits: chosen.author.fits, length: length, leadingInset: leadingInset,
             inset: inset)
     }
 

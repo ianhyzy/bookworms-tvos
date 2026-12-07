@@ -600,7 +600,8 @@ actor BookWallRasterizer {
         let spine = BookWallSpineTexture.make(for: slot, style: style, fontStyle: fontStyle)
             .flatMap {
                 BookWallSpineTexture.filled(
-                    $0, book: slot.book, cloth: style.background, edgeColors: edge)
+                    $0, book: slot.book, cloth: style.background, edgeColors: edge,
+                    surface: style.surface)
             }
         return Images(
             style: style, spine: spine, spineMips: spine.flatMap(BookWallSpineTexture.Mips.init),

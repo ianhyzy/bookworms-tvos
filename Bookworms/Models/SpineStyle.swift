@@ -133,6 +133,19 @@ struct SpineStyle: Codable, Hashable, Sendable {
     var uppercase: Bool
     var recognizedTitle: Bool
     var provenance: String
+    /// Optional companion accent color, used by `"solidRuled"` hairlines and separator dots.
+    var accent: StyleColor? = nil
+    /// Optional precomputed edge or ruled surface from a companion design or series look.
+    var surface: SpineSurface? = nil
+
+    /// Ink color for the tail author name and tail format icon.
+    var authorColor: StyleColor { surface?.authorInkColor ?? foreground }
+
+    /// Hairline rule and center separator dot tint for `"solidRuled"` spines, or `nil` otherwise.
+    var solidRuleColor: StyleColor? {
+        guard surface?.isSolidRuled == true else { return nil }
+        return SpineSurface.solidRuleColor(cloth: background, ink: foreground, accent: accent)
+    }
 
     static func fallback(for book: Book) -> SpineStyle {
         let palettes = [
@@ -151,6 +164,22 @@ struct SpineStyle: Codable, Hashable, Sendable {
 }
 
 extension SpineStyle {
+    /// Builds a shelf style from a companion `SpineDesignV1` (including one produced by
+    /// `SeriesLookV1.design(for:)`), preserving its accent and optional `SpineSurface`.
+    init?(design: SpineDesignV1) {
+        guard let background = try? StyleColor(hex: design.backgroundHex),
+            let foreground = try? StyleColor(hex: design.foregroundHex)
+        else { return nil }
+        let fontName =
+            design.fontPostScriptName.map(SpineFontPolicy.allowedFontName)
+            ?? SpineFontPolicy.uprightFallback
+        self.init(
+            background: background, foreground: foreground, fontName: fontName,
+            uppercase: design.uppercase, recognizedTitle: true,
+            provenance: design.provenance ?? design.generatorVersion,
+            accent: try? StyleColor(hex: design.accentHex), surface: design.surface)
+    }
+
     /// Decodes a saved, cached, or iCloud style, replacing a blocked font before any view
     /// renders it.
     init(from decoder: any Decoder) throws {
@@ -162,10 +191,31 @@ extension SpineStyle {
         uppercase = try container.decode(Bool.self, forKey: .uppercase)
         recognizedTitle = try container.decode(Bool.self, forKey: .recognizedTitle)
         provenance = try container.decode(String.self, forKey: .provenance)
+        accent = try container.decodeIfPresent(StyleColor.self, forKey: .accent)
+        surface = try container.decodeIfPresent(SpineSurface.self, forKey: .surface)
     }
 }
 
 extension StyleColor {
+    /// Parses a strict uppercase `#RRGGBB` string into RGB bytes, as companion records store
+    /// colors.
+    static func strictRGB(_ hex: String) -> (r: UInt8, g: UInt8, b: UInt8)? {
+        guard hex.count == 7, hex.first == "#",
+            hex.dropFirst().allSatisfy({ ("0"..."9").contains($0) || ("A"..."F").contains($0) }),
+            let number = UInt32(hex.dropFirst(), radix: 16)
+        else { return nil }
+        return (
+            r: UInt8((number >> 16) & 255), g: UInt8((number >> 8) & 255), b: UInt8(number & 255)
+        )
+    }
+
+    /// Creates a color from a strict uppercase `#RRGGBB` string, returning `nil` otherwise.
+    init?(strictHex: String) {
+        guard let rgb = Self.strictRGB(strictHex) else { return nil }
+        self.init(
+            red: Double(rgb.r) / 255, green: Double(rgb.g) / 255, blue: Double(rgb.b) / 255)
+    }
+
     init(hex: String) throws {
         let value = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
         guard value.count == 6, let number = UInt32(value, radix: 16) else {
