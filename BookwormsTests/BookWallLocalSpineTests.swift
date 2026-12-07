@@ -25,14 +25,27 @@ final class BookWallLocalSpineTests: XCTestCase {
             "AvenirNext-DemiBold")
     }
 
-    func testCoverColorsAlwaysProduceReadableText() {
+    func testCoverColorsAlwaysProduceReadableText() throws {
         let book = Book(id: 1, title: "Book", author: "Author", genres: ["Fantasy"])
         for level in stride(from: 0.0, through: 1.0, by: 0.1) {
             let color = StyleColor(red: level, green: level, blue: level)
             let style = BookWallLocalSpine.style(
                 for: book, samples: Array(repeating: color, count: 20))
-            XCTAssertGreaterThanOrEqual(style.foreground.contrast(with: style.background), 4.5)
+            XCTAssertGreaterThanOrEqual(style.foreground.contrast(with: style.background), 3.5)
         }
+        let dominant = try StyleColor(hex: "#000000")
+        let accepted = try StyleColor(hex: "#656565")  // ~3.60:1 against #000000
+        let rejected = try StyleColor(hex: "#606060")  // ~3.34:1 against #000000
+        let kept = BookWallLocalSpine.style(
+            for: book,
+            samples: Array(repeating: dominant, count: 20)
+                + Array(repeating: accepted, count: 10))
+        XCTAssertEqual(kept.foreground.hex, "#656565")
+        let replaced = BookWallLocalSpine.style(
+            for: book,
+            samples: Array(repeating: dominant, count: 20)
+                + Array(repeating: rejected, count: 10))
+        XCTAssertEqual(replaced.foreground.hex, "#FFFFFF")
     }
 
     @MainActor
@@ -46,7 +59,7 @@ final class BookWallLocalSpineTests: XCTestCase {
         let book = Book(id: 1, title: "Book", author: "Author")
         let style = BookWallLocalSpine.style(for: book, cover: cover)
         XCTAssertGreaterThan(style.background.red, style.background.green * 3)
-        XCTAssertGreaterThanOrEqual(style.foreground.contrast(with: style.background), 4.5)
+        XCTAssertGreaterThanOrEqual(style.foreground.contrast(with: style.background), 3.5)
     }
 
     @MainActor

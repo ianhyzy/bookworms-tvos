@@ -22,6 +22,141 @@ struct SpineWorklistV1: Codable, Equatable, Sendable {
     }
 }
 
+/// The finished spine surface computed once on the designing companion and carried in
+/// `SpineDesignV1` and `SeriesLookV1`.
+struct SpineSurface: Codable, Hashable, Sendable {
+    static let minimumContrast = 3.5
+
+    /// `"extendedEdge"`, `"bandedEdge"`, or `"solidRuled"`.
+    let style: String
+    /// Row-major uppercase `#RRGGBB` cells (1...256, `count % columns == 0`); `nil` for
+    /// `"solidRuled"`.
+    let grid: [String]?
+    /// Grid column count along the spine from head to tail (`>= 1` when `grid != nil`).
+    let columns: Int?
+    /// Band boundaries along the spine (`"bandedEdge"` only): 1...3 strictly increasing finite
+    /// values in `0.08...0.92`.
+    let seams: [Double]?
+    /// Optional uppercase `#RRGGBB` ink for tail text and the tail format icon.
+    let authorInk: String?
+    /// Optional finite value in `0.10...0.28` shifting the title past a decorative top band.
+    let titleLead: Double?
+    /// Optional uppercase `#RRGGBB` cover head-edge tint for the 3D top board overhang.
+    let headBoard: String?
+
+    init(
+        style: String, grid: [String]? = nil, columns: Int? = nil, seams: [Double]? = nil,
+        authorInk: String? = nil, titleLead: Double? = nil, headBoard: String? = nil
+    ) {
+        self.style = style
+        self.grid = grid
+        self.columns = columns
+        self.seams = seams
+        self.authorInk = authorInk
+        self.titleLead = titleLead
+        self.headBoard = headBoard
+    }
+
+    /// Validates surface bounds and verifies at least `3.5:1` contrast against `background`
+    /// (when `grid == nil`) or against the title-zone and tail-zone `grid` cells.
+    func isValid(foreground: StyleColor, background: StyleColor) -> Bool {
+        guard ["extendedEdge", "bandedEdge", "solidRuled"].contains(style),
+            headBoard.map({ SpineDesignV1.color($0) != nil }) ?? true,
+            titleLead.map({ $0.isFinite && (0.10...0.28).contains($0) }) ?? true
+        else { return false }
+
+        let tailInk: StyleColor
+        if let authorInk {
+            guard let parsed = SpineDesignV1.color(authorInk) else { return false }
+            tailInk = parsed
+        } else {
+            tailInk = foreground
+        }
+
+        if style == "bandedEdge" {
+            guard let seams, (1...3).contains(seams.count),
+                seams.allSatisfy({ $0.isFinite && (0.08...0.92).contains($0) }),
+                zip(seams, seams.dropFirst()).allSatisfy({ $0 < $1 })
+            else { return false }
+        } else {
+            guard seams == nil else { return false }
+        }
+
+        if style == "solidRuled" {
+            guard grid == nil, columns == nil else { return false }
+            return foreground.contrast(with: background) >= Self.minimumContrast
+                && tailInk.contrast(with: background) >= Self.minimumContrast
+        }
+
+        guard let grid, let columns, (1...256).contains(grid.count), columns >= 1,
+            grid.count.isMultiple(of: columns)
+        else { return false }
+        let cells = grid.compactMap(SpineDesignV1.color)
+        guard cells.count == grid.count else { return false }
+        let rows = cells.count / columns
+
+        let titleStart = titleLead ?? 0.05
+        let authorBand = Self.band(containing: 0.88, seams: seams)
+        // A seam past the midpoint can begin a separately inked tail band, so the title check stops
+        // there rather than reading into that band.
+        let titleEnd = authorBand.lowerBound >= 0.45 ? min(0.55, authorBand.lowerBound) : 0.55
+        let tailStart = max(0.75, authorBand.lowerBound)
+        let tailEnd = min(0.95, authorBand.upperBound)
+
+        return Self.hasContrast(
+            foreground, against: cells, rows: rows, columns: columns, in: titleStart...titleEnd,
+            seams: seams)
+            && Self.hasContrast(
+                tailInk, against: cells, rows: rows, columns: columns, in: tailStart...tailEnd,
+                seams: seams)
+    }
+
+    private static func band(containing target: Double, seams: [Double]?) -> Range<Double> {
+        guard let seams, !seams.isEmpty else { return 0.0..<1.0 }
+        let stops = [0.0] + seams + [1.0]
+        for index in 0..<(stops.count - 1) where stops[index] <= target && target < stops[index + 1]
+        {
+            return stops[index]..<stops[index + 1]
+        }
+        return stops[stops.count - 2]..<1.0
+    }
+
+    private static func hasContrast(
+        _ ink: StyleColor, against cells: [StyleColor], rows: Int, columns: Int,
+        in range: ClosedRange<Double>, seams: [Double]?
+    ) -> Bool {
+        for col in columnsInZone(range, seams: seams, count: columns) {
+            for row in 0..<rows
+            where ink.contrast(with: cells[row * columns + col]) < minimumContrast {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func columnsInZone(
+        _ range: ClosedRange<Double>, seams: [Double]?, count: Int
+    ) -> [Int] {
+        let seams = seams ?? []
+        let tolerance = 1e-9
+        let inRange = (0..<count)
+            .filter { col in
+                let mid = (Double(col) + 0.5) / Double(count)
+                return mid >= range.lowerBound - tolerance && mid <= range.upperBound + tolerance
+            }
+        let clean =
+            inRange.filter { col in
+                let low = Double(col) / Double(count)
+                let high = Double(col + 1) / Double(count)
+                return !seams.contains { low + tolerance < $0 && $0 < high - tolerance }
+            }
+        if !clean.isEmpty { return clean }
+        if !inRange.isEmpty { return inRange }
+        let center = (range.lowerBound + range.upperBound) / 2
+        return [min(count - 1, max(0, Int((center * Double(count)).rounded(.down))))]
+    }
+}
+
 /// A portable spine design from a companion app. Book Wall draws it in place of the book's
 /// cover-derived spine while `BookPresentation.showsCompanionSpines` is on.
 struct SpineDesignV1: Codable, Equatable, Sendable {
@@ -50,6 +185,8 @@ struct SpineDesignV1: Codable, Equatable, Sendable {
     /// Compute's designs record none. The Apple TV reads it only to name the model in
     /// **Settings → Spines** (`madeBy`); it draws a valid design whatever its tier.
     var provenance: String? = nil
+    /// Optional precomputed edge or ruled surface from the designing companion.
+    var surface: SpineSurface? = nil
 
     func isValid(accountID: String, book: Book) -> Bool {
         version == 1 && self.accountID == accountID && bookID == book.id
@@ -59,8 +196,10 @@ struct SpineDesignV1: Codable, Equatable, Sendable {
             && generatedAt.timeIntervalSince1970.isFinite && isValidLook
     }
 
-    /// Whether the colors and type can be drawn: known typeface and weights, short font names,
-    /// `#RRGGBB` colors, and text contrast of at least 4.5:1. Series looks follow the same rules.
+    /// Whether the colors, surface, and type can be drawn: known typeface and weights, short font
+    /// names, `#RRGGBB` colors, and text contrast of at least 3.5:1 (against `background` when
+    /// `surface` has no grid, or against the title and tail grid zones when present). Series looks
+    /// follow the same rules.
     var isValidLook: Bool {
         guard ["serif", "sans", "rounded", "monospaced"].contains(typeface),
             [400, 500, 600, 700].contains(weight),
@@ -70,7 +209,10 @@ struct SpineDesignV1: Codable, Equatable, Sendable {
             let foreground = Self.color(foregroundHex),
             Self.color(accentHex) != nil
         else { return false }
-        return foreground.contrast(with: background) >= 4.5
+        if let surface {
+            return surface.isValid(foreground: foreground, background: background)
+        }
+        return foreground.contrast(with: background) >= SpineSurface.minimumContrast
     }
 
     /// Whether `value` is absent or one line of 1 to 80 characters.
@@ -79,7 +221,7 @@ struct SpineDesignV1: Codable, Equatable, Sendable {
         return (1...80).contains(value.count) && !value.contains(where: \.isNewline)
     }
 
-    private static func color(_ hex: String) -> StyleColor? {
+    fileprivate static func color(_ hex: String) -> StyleColor? {
         guard hex.count == 7, hex.first == "#",
             hex.dropFirst().allSatisfy({ $0.isASCIIUppercaseHexDigit })
         else { return nil }
@@ -89,8 +231,8 @@ struct SpineDesignV1: Codable, Equatable, Sendable {
     /// The model that made the design and its tier, best 3, named as the iPhone and Mac name it
     /// (`SpineDesignV1.madeBy` and `tier` in the iOS app), from the design's `modelToken` alone,
     /// so every device credits the same model: "Google Gemini (gemini-3.8-flash)" for
-    /// "model:google/gemini-3.8-flash", or "Private Cloud Compute", "Apple on-device model", or
-    /// "Default styling".
+    /// "model:google/gemini-3.8-flash", "Bookworms (qwen3.5-2b)" for "model:bookworms/qwen3.5-2b",
+    /// or "Private Cloud Compute", "Apple on-device model", or "Default styling".
     var madeBy: (name: String, tier: Int) {
         switch modelToken {
         case nil: return ("Private Cloud Compute", 3)
@@ -100,8 +242,8 @@ struct SpineDesignV1: Codable, Equatable, Sendable {
             let model = token.dropFirst("model:".count)
             let parts = model.split(separator: "/", maxSplits: 1)
             let providers = [
-                "anthropic": "Anthropic", "openAI": "OpenAI", "google": "Google Gemini",
-                "custom": "OpenAI-compatible endpoint",
+                "anthropic": "Anthropic", "bookworms": "Bookworms", "openAI": "OpenAI",
+                "google": "Google Gemini", "custom": "OpenAI-compatible endpoint",
             ]
             guard parts.count == 2, let provider = providers[String(parts[0])] else {
                 return (String(model), 2)
@@ -223,6 +365,9 @@ struct SeriesLookV1: Codable, Equatable, Sendable {
     /// When a companion app last made the look again from a new design, keeping `createdAt`. The
     /// Apple TV never remakes a look, so it leaves this out of the looks it creates.
     var remadeAt: Date? = nil
+    /// Optional precomputed edge or ruled surface copied from the source design. TV-created local
+    /// looks (`localOrigin`) stay `nil`.
+    var surface: SpineSurface? = nil
 
     /// The origin of a look made from Book Wall's cover-sampled style.
     static let localOrigin = "tvos-local-v1"
@@ -257,7 +402,7 @@ struct SeriesLookV1: Codable, Equatable, Sendable {
             foregroundHex: foregroundHex, accentHex: accentHex, typeface: typeface,
             weight: weight, uppercase: uppercase, fontFamily: fontFamily,
             fontPostScriptName: fontPostScriptName, instanceWeight: instanceWeight,
-            provenance: provenance)
+            provenance: provenance, surface: surface)
     }
 }
 
@@ -277,7 +422,8 @@ extension SeriesLookV1 {
             accentHex: design.accentHex, typeface: design.typeface, weight: design.weight,
             uppercase: design.uppercase, fontFamily: design.fontFamily,
             fontPostScriptName: design.fontPostScriptName, instanceWeight: design.instanceWeight,
-            provenance: tokens.isEmpty ? nil : tokens.joined(separator: " "))
+            provenance: tokens.isEmpty ? nil : tokens.joined(separator: " "),
+            surface: design.surface)
     }
 
     /// A look for `key` from Book Wall's cover-sampled `style` of `book`, the group's

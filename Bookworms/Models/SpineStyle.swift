@@ -183,7 +183,7 @@ extension StyleColor {
     }
 
     func readable(on background: StyleColor) -> StyleColor {
-        if contrast(with: background) >= 4.5 { return self }
+        if contrast(with: background) >= SpineSurface.minimumContrast { return self }
         let white = StyleColor(red: 1, green: 1, blue: 1)
         let black = StyleColor(red: 0, green: 0, blue: 0)
         let target =
@@ -194,7 +194,9 @@ extension StyleColor {
                 red: red * (1 - blend) + target.red * blend,
                 green: green * (1 - blend) + target.green * blend,
                 blue: blue * (1 - blend) + target.blue * blend)
-            if candidate.contrast(with: background) >= 4.5 { return candidate }
+            if candidate.contrast(with: background) >= SpineSurface.minimumContrast {
+                return candidate
+            }
         }
         return target
     }

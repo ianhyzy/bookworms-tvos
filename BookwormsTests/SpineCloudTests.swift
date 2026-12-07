@@ -411,7 +411,7 @@ final class SpineCloudTests: XCTestCase {
         XCTAssertFalse(look(weight: 650).isValid(accountID: "42", key: cityWatch))
         XCTAssertFalse(
             look(backgroundHex: "#E0D0C0").isValid(accountID: "42", key: cityWatch),
-            "Text needs 4.5:1 contrast")
+            "Text needs 3.5:1 contrast")
         XCTAssertFalse(
             look(backgroundHex: "#1a2b3c").isValid(accountID: "42", key: cityWatch))
         let long = SeriesLookKey(seriesID: 1018, group: String(repeating: "a", count: 201))
@@ -862,6 +862,335 @@ final class SpineCloudTests: XCTestCase {
         XCTAssertEqual(pins["accountID"] as? String, "77")
         XCTAssertEqual(pins["bookIDs"] as? [Int], [7])
         XCTAssertEqual(pins["extra"] as? String, "kept")
+    }
+
+    func testSpineAndLookContrastFloorIsThreePointFive() {
+        let book = book()
+        let passing = design(for: book, foregroundHex: "#6D8BA9")
+        XCTAssertTrue(passing.isValid(accountID: "42", book: book))
+        let failing = design(for: book, foregroundHex: "#6987A5")
+        XCTAssertFalse(failing.isValid(accountID: "42", book: book))
+
+        let passingLook = SeriesLookV1(
+            accountID: "42", seriesID: cityWatch.seriesID, group: cityWatch.group,
+            sourceBookID: 123, origin: "ios-pcc-v2",
+            createdAt: Date(timeIntervalSince1970: 1_780_000_000), backgroundHex: "#123456",
+            foregroundHex: "#6D8BA9", accentHex: "#C0A060", typeface: "serif", weight: 700,
+            uppercase: false)
+        XCTAssertTrue(passingLook.isValid(accountID: "42", key: cityWatch))
+        let failingLook = SeriesLookV1(
+            accountID: "42", seriesID: cityWatch.seriesID, group: cityWatch.group,
+            sourceBookID: 123, origin: "ios-pcc-v2",
+            createdAt: Date(timeIntervalSince1970: 1_780_000_000), backgroundHex: "#123456",
+            foregroundHex: "#6987A5", accentHex: "#C0A060", typeface: "serif", weight: 700,
+            uppercase: false)
+        XCTAssertFalse(failingLook.isValid(accountID: "42", key: cityWatch))
+    }
+
+    func testSpineSurfaceRoundTripAndMissingSurfaceCompatibility() async throws {
+        let legacyJSON = #"""
+            {"version": 1, "accountID": "42", "bookID": 7,
+             "workItemHash": "\#(SpineCloudIdentity.workItemHash(accountID: "42", book: book()))",
+             "coverHash": "\#(String(repeating: "a", count: 64))",
+             "generatorVersion": "ios-pcc-v2", "generatedAt": 801000000,
+             "backgroundHex": "#123456", "foregroundHex": "#FFFFFF", "accentHex": "#ABCDEF",
+             "typeface": "serif", "weight": 600, "uppercase": false}
+            """#
+        let legacy = try JSONDecoder().decode(SpineDesignV1.self, from: Data(legacyJSON.utf8))
+        XCTAssertNil(legacy.surface)
+        XCTAssertTrue(legacy.isValid(accountID: "42", book: book()))
+
+        let banded = SpineSurface(
+            style: "bandedEdge",
+            grid: [String](repeating: "#123456", count: 102),
+            columns: 34,
+            seams: [0.19, 0.80],
+            authorInk: "#FFFFFF",
+            titleLead: 0.222,
+            headBoard: "#234567")
+        let encoded = try JSONEncoder().encode(banded)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(
+            Set(raw.keys),
+            ["style", "grid", "columns", "seams", "authorInk", "titleLead", "headBoard"])
+        XCTAssertEqual(try JSONDecoder().decode(SpineSurface.self, from: encoded), banded)
+
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let cacheURL = directory.appending(path: "spine-designs.json")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var withSurface = design(for: book())
+        withSurface.surface = banded
+        let database = FakeSpineDatabase()
+        try await database.put(withSurface)
+        let online = SpineCloudStore(database: database, cacheURL: cacheURL)
+        let loaded = try await online.designs(accountID: "42", books: [book()]).values[7]
+        XCTAssertEqual(loaded, withSurface)
+
+        let offline = SpineCloudStore(
+            database: FakeSpineDatabase(status: .noAccount), cacheURL: cacheURL)
+        let cached = try await offline.designs(accountID: "42", books: [book()]).values
+        XCTAssertEqual(cached[7], withSurface)
+    }
+
+    func testSpineSurfaceRejectsMalformedBounds() {
+        let book = book()
+        func valid(with surface: SpineSurface) -> Bool {
+            var item = design(for: book)
+            item.surface = surface
+            return item.isValid(accountID: "42", book: book)
+        }
+
+        XCTAssertTrue(valid(with: SpineSurface(style: "solidRuled", headBoard: "#123456")))
+        XCTAssertFalse(valid(with: SpineSurface(style: "solid")))
+        XCTAssertFalse(valid(with: SpineSurface(style: "")))
+        XCTAssertFalse(
+            valid(with: SpineSurface(style: "solidRuled", grid: ["#123456"], columns: 1)))
+        XCTAssertFalse(valid(with: SpineSurface(style: "solidRuled", columns: 1)))
+        XCTAssertFalse(valid(with: SpineSurface(style: "solidRuled", seams: [0.5])))
+        XCTAssertFalse(valid(with: SpineSurface(style: "solidRuled", headBoard: "#12345g")))
+        XCTAssertFalse(valid(with: SpineSurface(style: "solidRuled", headBoard: "#12345a")))
+        XCTAssertFalse(valid(with: SpineSurface(style: "solidRuled", authorInk: "#123456")))
+
+        XCTAssertFalse(valid(with: SpineSurface(style: "extendedEdge", grid: nil, columns: nil)))
+        XCTAssertFalse(valid(with: SpineSurface(style: "extendedEdge", grid: [], columns: 1)))
+        XCTAssertFalse(
+            valid(
+                with: SpineSurface(
+                    style: "extendedEdge", grid: [String](repeating: "#123456", count: 257),
+                    columns: 257)))
+        XCTAssertTrue(
+            valid(
+                with: SpineSurface(
+                    style: "extendedEdge", grid: [String](repeating: "#123456", count: 256),
+                    columns: 64)))
+        XCTAssertFalse(
+            valid(with: SpineSurface(style: "extendedEdge", grid: ["#123456"], columns: nil)))
+        XCTAssertFalse(
+            valid(with: SpineSurface(style: "extendedEdge", grid: ["#123456"], columns: 0)))
+        XCTAssertFalse(
+            valid(
+                with: SpineSurface(
+                    style: "extendedEdge", grid: ["#123456", "#123456", "#123456"], columns: 2)))
+        XCTAssertFalse(
+            valid(with: SpineSurface(style: "extendedEdge", grid: ["#12345a"], columns: 1)))
+        XCTAssertFalse(
+            valid(with: SpineSurface(style: "extendedEdge", grid: ["123456"], columns: 1)))
+        XCTAssertFalse(
+            valid(
+                with: SpineSurface(
+                    style: "extendedEdge", grid: ["#123456"], columns: 1, seams: [0.5])))
+
+        XCTAssertFalse(
+            valid(with: SpineSurface(style: "bandedEdge", grid: ["#123456"], columns: 1)))
+        XCTAssertFalse(
+            valid(
+                with: SpineSurface(
+                    style: "bandedEdge", grid: ["#123456"], columns: 1, seams: [])))
+        XCTAssertFalse(
+            valid(
+                with: SpineSurface(
+                    style: "bandedEdge", grid: ["#123456"], columns: 1,
+                    seams: [0.1, 0.2, 0.3, 0.4])))
+        XCTAssertFalse(
+            valid(
+                with: SpineSurface(
+                    style: "bandedEdge", grid: ["#123456"], columns: 1, seams: [0.4, 0.4])))
+        XCTAssertFalse(
+            valid(
+                with: SpineSurface(
+                    style: "bandedEdge", grid: ["#123456"], columns: 1, seams: [0.5, 0.3])))
+        for badSeam in [0.07, 0.93, .nan, .infinity] {
+            XCTAssertFalse(
+                valid(
+                    with: SpineSurface(
+                        style: "bandedEdge", grid: ["#123456"], columns: 1, seams: [badSeam])))
+        }
+        for badLead in [0.09, 0.29, .nan, .infinity] {
+            XCTAssertFalse(
+                valid(
+                    with: SpineSurface(
+                        style: "bandedEdge", grid: ["#123456"], columns: 1, seams: [0.5],
+                        titleLead: badLead)))
+        }
+        XCTAssertTrue(
+            valid(
+                with: SpineSurface(
+                    style: "bandedEdge", grid: ["#123456"], columns: 1, seams: [0.08, 0.5, 0.92],
+                    titleLead: 0.10)))
+        XCTAssertTrue(
+            valid(
+                with: SpineSurface(
+                    style: "bandedEdge", grid: ["#123456"], columns: 1, seams: [0.28],
+                    titleLead: 0.28)))
+    }
+
+    func testSpineSurfaceChecksGridContrastByZone() {
+        let book = book()
+        func valid(foregroundHex: String, backgroundHex: String = "#123456", surface: SpineSurface)
+            -> Bool
+        {
+            SpineDesignV1(
+                version: 1, accountID: "42", bookID: book.id,
+                workItemHash: SpineCloudIdentity.workItemHash(accountID: "42", book: book),
+                coverHash: String(repeating: "a", count: 64), generatorVersion: "ios-pcc-v2",
+                generatedAt: Date(timeIntervalSince1970: 1_780_000_000),
+                backgroundHex: backgroundHex, foregroundHex: foregroundHex, accentHex: "#ABCDEF",
+                typeface: "serif", weight: 600, uppercase: false, surface: surface
+            )
+            .isValid(accountID: "42", book: book)
+        }
+
+        // Grid overrides backgroundHex when checking extendedEdge contrast.
+        let uniformDarkGrid = [String](repeating: "#123456", count: 34 * 3)
+        XCTAssertTrue(
+            valid(
+                foregroundHex: "#FFFFFF", backgroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "extendedEdge", grid: uniformDarkGrid, columns: 34)))
+
+        // Failing contrast in one cell of the title zone (row 2, col 10) rejects the design.
+        var badTitleGrid = uniformDarkGrid
+        badTitleGrid[2 * 34 + 10] = "#898989"  // ~3.50:1 against #FFFFFF (< 3.5)
+        XCTAssertFalse(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "extendedEdge", grid: badTitleGrid, columns: 34)))
+
+        // Passing 3.54:1 (#888888 against #FFFFFF) succeeds.
+        var borderlineTitleGrid = uniformDarkGrid
+        borderlineTitleGrid[2 * 34 + 10] = "#888888"
+        XCTAssertTrue(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "extendedEdge", grid: borderlineTitleGrid, columns: 34)))
+
+        // Failing contrast in tail zone rejects authorInk ?? foreground.
+        var badTailGrid = uniformDarkGrid
+        badTailGrid[1 * 34 + 28] = "#EEEEEE"
+        XCTAssertFalse(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "extendedEdge", grid: badTailGrid, columns: 34)))
+
+        // Banded edge: white top cap [0, 0.19) skipped by titleLead 0.222, dark body [0.19, 0.85),
+        // light tail [0.85, 1.0) with dark authorInk.
+        let row = (0..<34)
+            .map { col in
+                let mid = (Double(col) + 0.5) / 34.0
+                if mid < 0.19 { return "#FFFFFF" }
+                if mid < 0.85 { return "#123456" }
+                return "#F4F0E8"
+            }
+        let bandedGrid = Array(repeating: row, count: 3).flatMap(\.self)
+        XCTAssertTrue(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "bandedEdge", grid: bandedGrid, columns: 34, seams: [0.19, 0.85],
+                    authorInk: "#161513", titleLead: 0.222)))
+        // Missing authorInk checks white foreground against light tail band and rejects.
+        XCTAssertFalse(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "bandedEdge", grid: bandedGrid, columns: 34, seams: [0.19, 0.85],
+                    authorInk: nil, titleLead: 0.222)))
+        // Without titleLead, white foreground is checked in the white top cap and rejects.
+        XCTAssertFalse(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "bandedEdge", grid: bandedGrid, columns: 34, seams: [0.19, 0.85],
+                    authorInk: "#161513", titleLead: nil)))
+        // Low-contrast authorInk in the tail band rejects.
+        XCTAssertFalse(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "bandedEdge", grid: bandedGrid, columns: 34, seams: [0.19, 0.85],
+                    authorInk: "#E0DCD4", titleLead: 0.222)))
+
+        // Mid-spine split stops the title zone at the tail band and a thin bottom stripe stays out
+        // of the author zone.
+        let midSplitGrid = (0..<10).map { $0 < 5 ? "#123456" : "#F4F0E8" }
+        XCTAssertTrue(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "bandedEdge", grid: midSplitGrid, columns: 10, seams: [0.50],
+                    authorInk: "#161513")))
+        let thinFooterGrid = (0..<10).map { $0 < 2 ? "#FFFFFF" : ($0 < 9 ? "#123456" : "#FFFFFF") }
+        XCTAssertTrue(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "bandedEdge", grid: thinFooterGrid, columns: 10, seams: [0.20, 0.90],
+                    titleLead: 0.22)))
+        XCTAssertTrue(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(style: "extendedEdge", grid: ["#123456"], columns: 1)))
+        XCTAssertFalse(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(style: "extendedEdge", grid: ["#FFFFFF"], columns: 1)))
+        XCTAssertTrue(
+            valid(
+                foregroundHex: "#FFFFFF",
+                surface: SpineSurface(
+                    style: "bandedEdge", grid: ["#123456", "#F4F0E8"], columns: 2, seams: [0.50],
+                    authorInk: "#161513")))
+    }
+
+    func testSeriesLookThreadsSurfaceAndLocalLooksStayFlat() async throws {
+        var book = book()
+        book.seriesID = 4242
+        book.seriesName = "Fictional Saga"
+        let key = try XCTUnwrap(SeriesDesigns.lookKey(of: book, link: nil))
+        let surface = SpineSurface(
+            style: "extendedEdge", grid: [String](repeating: "#123456", count: 34 * 3), columns: 34,
+            headBoard: "#234567")
+        var source = design(for: book)
+        source.surface = surface
+        let created = SeriesLookV1(key: key, design: source, createdAt: source.generatedAt)
+        XCTAssertEqual(created.surface, surface)
+        XCTAssertTrue(created.isValid(accountID: "42", key: key))
+        XCTAssertEqual(created.design(for: book).surface, surface)
+
+        let roundTripped = try JSONDecoder()
+            .decode(SeriesLookV1.self, from: JSONEncoder().encode(created))
+        XCTAssertEqual(roundTripped, created)
+
+        var badSurfaceLook = created
+        badSurfaceLook.surface = SpineSurface(
+            style: "extendedEdge", grid: [String](repeating: "#FFFFFF", count: 34 * 3), columns: 34)
+        XCTAssertFalse(badSurfaceLook.isValid(accountID: "42", key: key))
+
+        let localStyle = BookWallLocalSpine.Style(
+            background: StyleColor(red: 0, green: 0.2, blue: 0.4),
+            foreground: StyleColor(red: 1, green: 1, blue: 1),
+            typography: .init(fontName: "Georgia-Bold"))
+        let localLook = SeriesLookV1(
+            key: key, localStyle: localStyle, book: book, accountID: "42",
+            createdAt: source.generatedAt)
+        XCTAssertNil(localLook.surface)
+        XCTAssertTrue(localLook.isValid(accountID: "42", key: key))
+
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = FakeSpineDatabase()
+        try await database.put(source)
+        try await database.put(created)
+        let store = SpineCloudStore(
+            database: database, cacheURL: directory.appending(path: "spine-designs.json"))
+        try await store.copyRecords(from: "42", into: "77", books: [book])
+        let copiedDesign = try await store.designs(accountID: "77", books: [book]).values[book.id]
+        XCTAssertEqual(copiedDesign?.surface, surface)
+        let copiedLook = try await store.seriesLooks(accountID: "77", keys: [key]).values[key]
+        XCTAssertEqual(copiedLook?.surface, surface)
     }
 }
 

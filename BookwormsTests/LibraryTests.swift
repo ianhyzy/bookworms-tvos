@@ -240,7 +240,7 @@ final class LibraryTests: XCTestCase {
         let first = SpineStyle.fallback(for: SampleLibrary.books[0])
         let second = SpineStyle.fallback(for: SampleLibrary.books[7])
         XCTAssertEqual(first, second)
-        XCTAssertGreaterThanOrEqual(first.background.contrast(with: first.foreground), 4.5)
+        XCTAssertGreaterThanOrEqual(first.background.contrast(with: first.foreground), 3.5)
     }
     @MainActor func testBookLimitIsBoundedAndRestoresHiddenBooks() {
         let library = LibraryModel()
@@ -328,7 +328,9 @@ final class LibraryTests: XCTestCase {
         XCTAssertThrowsError(try StyleColor(hex: "not-a-color"))
         let background = try StyleColor(hex: "#777777")
         XCTAssertGreaterThanOrEqual(
-            try StyleColor(hex: "#777777").readable(on: background).contrast(with: background), 4.5)
+            try StyleColor(hex: "#777777").readable(on: background).contrast(with: background), 3.5)
+        let black = try StyleColor(hex: "#000000")
+        XCTAssertEqual(try StyleColor(hex: "#656565").readable(on: black).hex, "#656565")
     }
 
     func testReadingSummaryShowsFormatAndDate() {

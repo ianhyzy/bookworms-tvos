@@ -124,7 +124,7 @@ actor AIStyleGenerator {
             Do not choose italic, oblique, or slanted styles. Never choose Impact.
             Choose a cloth/paper background and printed lettering color inspired by the cover's typography and design.
             Prefer muted ink, cloth, copper, or foil colors present in the cover over incidental illustration colors.
-            Avoid neon or arbitrary magenta. Do not make unrelated covers identical. Aim for text contrast >= 4.5:1.
+            Avoid neon or arbitrary magenta. Do not make unrelated covers identical. Aim for text contrast >= 3.5:1.
             Preserve title casing as seen on the cover. Do not rewrite title or author.
             Return JSON only, with this shape:
             {"candidateFamilies":[{"family":"exact name","weight":400}],"background":"#RRGGBB","foreground":"#RRGGBB","uppercase":false,"reason":"brief design rationale"}
