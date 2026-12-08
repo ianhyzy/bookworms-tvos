@@ -12,7 +12,9 @@ Run the tests a change touches before it merges, without asking. Routine verific
 
 Build and install on the Apple TV with `python3 scripts/device-build.py`, which compiles a Release build and launches it for manual testing, only when the owner asks and outside TV quiet hours.
 
-Update affected tests alongside behavior changes, and run them. A Unit run takes about a minute; a Local run adds several minutes of UI tests; `--major` repeats Local on each runtime. Local and `--major` add one shorter Reduce Motion pass.
+Update affected tests alongside behavior changes, and run them. A Unit run takes about a minute; a Local run adds the UI tests, which take most of an hour; `--major` repeats Local on each runtime. Local and `--major` add one shorter Reduce Motion pass.
+
+UI tests run only for a change to what is on screen or to how focus moves. `python3 scripts/test-local.py --changed` applies that rule: it compares the working tree with `origin/main` (`--base BRANCH` names another branch), runs the unit tests, and runs only the UI test classes that drive what the change touches. `UI_SCOPES` in the runner maps changed files to classes. A change to services, tests of services, scripts, documentation, or the Top Shelf extension runs no UI test, so the run is the Unit plan. A file that no entry names, such as a shared view, a model, or `project.yml`, runs every class. The Reduce Motion pass runs when the Book Wall class does. The whole plan on every runtime, `--major`, runs once before each release, which is what catches a service change that breaks a screen.
 
 ## Pre-merge check
 
@@ -103,9 +105,9 @@ XcodeGen preserves the plans through `project.yml`. After adding Swift files, ru
 
 For a complete Mac-only cycle:
 
-1. Before implementation, retain a Local run against the starting source. Keep that result separate from checks of the changed code.
-2. Run focused tests while developing. Verify the runner and worker without Xcode using `python3 -m unittest discover -s scripts -p 'test_test_*.py'`. Run `xcrun swift-format lint --strict` on each edited Swift file.
-3. Regenerate the project if needed, finish source edits, then run `python3 scripts/test-local.py --major`. Do not edit source while it runs. Review failures before selecting any reruns.
+1. Run focused tests while developing. Verify the runner and worker without Xcode using `python3 -m unittest discover -s scripts -p 'test_test_*.py'`. Run `xcrun swift-format lint --strict` on each edited Swift file.
+2. Regenerate the project if needed, finish source edits, then run `python3 scripts/test-local.py --changed`. Do not edit source while it runs. Review failures before selecting any reruns.
+3. Before a release, run `python3 scripts/test-local.py --major`.
 4. Build the ordinary simulator executable with `xcodebuild -project Bookworms.xcodeproj -scheme BookwormsDevice -configuration Release -destination 'generic/platform=tvOS Simulator' -derivedDataPath .local/release-simulator-check/DerivedData CODE_SIGNING_ALLOWED=NO build`. Save the build log. Inspect the app and embedded Top Shelf executable with `xcrun otool -l`; neither may contain `__llvm_prf*` or `__llvm_cov*` sections. This scheme uses a coverage-disabled default plan.
 5. Review coverage, accessibility results, screenshots, documentation links, and the final diff. Record any remaining checks alongside the result artifacts. Compile `BookwormsLive` with `build-for-testing` separately when changing its checks; compilation does not verify live-provider compatibility.
 
@@ -181,7 +183,7 @@ Feature coverage is not exhaustive path coverage. Tests with generated responses
 
 ## Device release procedure
 
-1. Run Local and inspect the result and coverage report. Check newly uncovered branches against the feature table.
+1. Run `python3 scripts/test-local.py --major` and inspect the result and coverage report. Check newly uncovered branches against the feature table.
 2. Build and install with `scripts/device-build.py`. Use the stable bundle ID to preserve Keychain and app data. The script removes the project's UI-test runner.
 3. Browse forward and backward across at least two pages. Confirm each press highlights only its destination, with no intermediate highlight. Open a book, scroll a long description, and return. Confirm the same book remains selected.
 4. Check Views, Shelf, Sources, and General, and the Ambient page. Confirm AI spines is absent and My Shelf and ambient playback show covers even with saved designs. Verify count changes, ordering, both appearance modes, sidebar access, and Reduce Motion. Use Accessibility Inspector on each screen to check labels, clipped text, and contrast.

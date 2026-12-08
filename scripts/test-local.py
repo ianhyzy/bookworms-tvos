@@ -37,6 +37,23 @@ REDUCE_MOTION_TESTS = (
 )
 REDUCE_MOTION_SUFFIX = " with Reduce Motion"
 
+# `--changed` runs the UI test classes that drive what a change touches. A changed file that
+# matches `NO_UI_TESTS` calls for none: the owner's rule is that UI tests run for changes to what
+# is on screen and how focus moves, so services, which the unit tests cover, don't count. A file
+# that matches a `UI_SCOPES` pattern calls for that entry's classes. Any other file, such as a
+# shared view, a model, the app's entry point, or the project, calls for every class.
+NO_UI_TESTS = (r"\.md$|^docs/|^screenshots/|^LICENSE|^scripts/|^\.github/|^BookwormsTests/|^BookwormsLiveTests/"
+               r"|^Bookworms/Services/|^BookwormsTopShelf/")
+UI_SCOPES = [
+    (r"ShelfView|ShelfControls|ShelfLayout|RatingsView|YearInReview|SeriesDesigns", ["ShelfNavigationTests"]),
+    (r"BookDetailView", ["ShelfNavigationTests", "BookWallNavigationTests"]),
+    # The Reduce Motion pass reruns both of these classes.
+    (r"BookWall|HouseOfLeaves|SpineSurfaceRenderer", ["BookWallNavigationTests", "OfflinePolicyUITests"]),
+    (r"SettingsView", ["SettingsInteractionTests"]),
+    (r"Social|ComparisonBookshelf|AmbientView", ["SocialNavigationTests"]),
+    (r"LibraryWelcomeView|HardcoverConnectionView|QRCodeView|ExampleProfile", ["ScenarioNavigationTests"]),
+]
+
 
 class VerificationError(RuntimeError):
     """Required evidence could not be obtained or validated."""
@@ -136,6 +153,27 @@ def discover_required_tests(root, plan_name):
     if not required:
         raise VerificationError("The selected plan contains no required tests")
     return sorted(required)
+
+
+def scoped_ui_classes(files, classes):
+    """Returns the UI test classes among `classes` that the changed `files` call for."""
+    selected = set()
+    for name in files:
+        if re.search(NO_UI_TESTS, name):
+            continue
+        if name.startswith("BookwormsUITests/") and Path(name).stem in classes:
+            selected.add(Path(name).stem)
+            continue
+        matched = [test_class for pattern, scope in UI_SCOPES if re.search(pattern, name) for test_class in scope]
+        selected.update(matched or classes)
+    return sorted(selected & set(classes))
+
+
+def changed_files(base):
+    """Returns the files that differ from the merge base with `base`, uncommitted ones included."""
+    merge_base = command_text(["git", "merge-base", base, "HEAD"])
+    return sorted(set(command_text(["git", "diff", "--name-only", "--no-renames", merge_base]).splitlines()
+                      + command_text(["git", "ls-files", "--others", "--exclude-standard"]).splitlines()))
 
 
 def test_outcomes(tree):
@@ -397,13 +435,13 @@ def boot_simulator(device):
 
 
 def execute_runtime(runtime, device_type, output, plan, required, baseline=None, reduce_motion=False,
-                    derived_data=None, coverage=True):
+                    derived_data=None, coverage=True, skipped=()):
     """Runs `required` tests on a new simulator, then deletes it.
 
     With `reduce_motion`, the simulator turns Reduce Motion on and runs only `required`; the UI
     tests fail if the setting did not apply. `derived_data` reuses an earlier pass's or an
     earlier run's build. Without `coverage`, the build isn't instrumented and the run exports
-    no coverage report.
+    no coverage report. `skipped` names the plan's UI test classes that `required` leaves out.
     """
     output.mkdir()
     record = {"runtime": runtime, "plan": plan, "status": "failed", "output": str(output), "failures": [],
@@ -436,6 +474,7 @@ def execute_runtime(runtime, device_type, output, plan, required, baseline=None,
             command[-1:-1] = ["-only-testing:" + test_class for test_class in REDUCE_MOTION_TESTS]
         if not coverage:
             command[-1:-1] = ["-enableCodeCoverage", "NO"]
+        command[-1:-1] = ["-skip-testing:BookwormsUITests/" + test_class for test_class in skipped]
         record["command"] = command
         print(f"Running {plan} on tvOS {runtime['version']}; log: {output / 'build.log'}", flush=True)
         with (output / "build.log").open("w") as log:
@@ -564,6 +603,10 @@ def parse_arguments(argv=None):
     parser.add_argument("--baseline-dir", type=Path,
                         help="Read-only approved screenshots, organized as tvOS-VERSION/*.png, plus "
                              "tvOS-VERSION-reduce-motion/*.png for the last runtime's Reduce Motion pass")
+    parser.add_argument("--changed", action="store_true",
+                        help="Run the unit tests and only the UI test classes that the change against "
+                             "--base touches; a change that touches no view runs the Unit plan")
+    parser.add_argument("--base", default="origin/main", help="With --changed: the branch to compare with")
     parser.add_argument("--derived-data", type=Path,
                         help="Build folder to keep between runs, so the next build is incremental; "
                              "by default each run builds from scratch in its artifact directory")
@@ -572,6 +615,8 @@ def parse_arguments(argv=None):
     args = parser.parse_args(argv)
     if args.major and (args.plan != "Local" or args.runtime):
         parser.error("--major requires the Local plan and configured matrix; omit --plan Unit and --runtime")
+    if args.changed and (args.plan != "Local" or args.major):
+        parser.error("--changed chooses the plan itself; omit --plan Unit and --major")
     if args.runtime and len(args.runtime) != len(set(args.runtime)):
         parser.error("--runtime values must be unique")
     return args
@@ -591,6 +636,17 @@ def main(argv=None):
                                "developer_directory": command_text(["xcode-select", "-p"]),
                                "python": sys.version}
         required = discover_required_tests(ROOT, args.plan)
+        skipped = []
+        if args.changed:
+            classes = sorted({test.split("/")[1] for test in required if test.startswith("BookwormsUITests/")})
+            selected = scoped_ui_classes(changed_files(args.base), classes)
+            skipped = [test_class for test_class in classes if test_class not in selected]
+            required = [test for test in required
+                        if not test.startswith(tuple(f"BookwormsUITests/{c}/" for c in skipped))]
+            if not selected:
+                args.plan = report["plan"] = "Unit"
+            report["ui_scope"] = {"base": args.base, "selected": selected, "skipped": skipped}
+            print("UI test classes for this change: " + (", ".join(selected) or "none"), flush=True)
         report["required_tests"] = required
         inventory = command_json(["xcrun", "simctl", "list", "--json"], output / "simulators.json")
         requested = args.runtime
@@ -602,7 +658,7 @@ def main(argv=None):
             report["runtime_matrix"] = matrix
         device_type = next((d for d in inventory["devicetypes"] if "Apple-TV-4K-3rd-generation" in d["identifier"]), None)
         passes = [(version, runtime, False) for version, runtime in select_runtimes(inventory, requested)]
-        if args.plan == "Local":
+        if args.plan == "Local" and "BookWallNavigationTests" not in skipped:
             # One Reduce Motion pass on the last requested runtime covers motion-dependent paths.
             version, runtime, _ = passes[-1]
             passes.append((version + REDUCE_MOTION_SUFFIX, runtime, True))
@@ -624,7 +680,8 @@ def main(argv=None):
             baseline = args.baseline_dir.resolve() / baseline_name if args.baseline_dir else None
             tests = reduce_motion_tests(required) if reduce_motion else required
             record = execute_runtime(runtime, device_type, runtime_output, args.plan, tests, baseline,
-                                     reduce_motion, derived_data, not args.no_coverage)
+                                     reduce_motion, derived_data, not args.no_coverage,
+                                     () if args.plan == "Unit" else skipped)
             record["requested_runtime"] = requested_runtime
             report["runs"].append(record)
             write_report(output, report)
