@@ -7,7 +7,7 @@ Steps, each printed as one PASS, FAIL, or SKIP line, with full output in the log
   lint   `swift-format lint --strict` on the Swift files changed against the base
   build  a Release build for the Apple TV simulator (the BookwormsDevice scheme)
   test   the Unit plan through scripts/test-local.py, which creates one slim simulator and
-         deletes it
+         deletes it; the build has no coverage instrumentation and stays for the next run
   links  relative links in the changed Markdown files
 
 A change that touches only documentation (Markdown files, docs/, and LICENSE) skips lint,
@@ -71,7 +71,7 @@ class Run:
 def remove_earlier_runs():
     """Deletes earlier runs' logs and results in this checkout; one run at a time uses it.
 
-    The build folder stays, so the next build is incremental.
+    The build folders stay, so the next builds are incremental.
     """
     for earlier in (ROOT / ".local" / "premerge").glob("*"):
         if not earlier.name.startswith("DerivedData"):
@@ -118,11 +118,8 @@ def test(run):
     if limit:
         return run.check("test", False, f"no simulator started: {limit}")
     output = run.folder / "unit"
-    code = run.command([sys.executable, str(SCRIPTS / "test-local.py"), "--plan", "Unit",
-                        "--output", str(output)])
-    shutil.rmtree(output / "DerivedData", ignore_errors=True)
-    for simulator in output.glob("*/DerivedData"):
-        shutil.rmtree(simulator, ignore_errors=True)
+    code = run.command([sys.executable, str(SCRIPTS / "test-local.py"), "--plan", "Unit", "--no-coverage",
+                        "--derived-data", str(run.folder.parent / "DerivedData-test"), "--output", str(output)])
     try:
         report = json.loads((output / "report.json").read_text())
         count = len(report.get("required_tests", []))

@@ -277,7 +277,7 @@ def compare_screenshots(attachments, output, baseline):
     return result
 
 
-def inspect_results(result, output, required, exit_code, baseline=None):
+def inspect_results(result, output, required, exit_code, baseline=None, coverage=True):
     if not result.exists():
         raise VerificationError("xcodebuild did not create the required result bundle")
     # xcresulttool can populate caches inside the bundle. Keep its operations sequential.
@@ -288,8 +288,10 @@ def inspect_results(result, output, required, exit_code, baseline=None):
     outcomes, failures = validate_results(summary, tree, required, exit_code)
     evidence = {"tests": outcomes, "summary": summary, "failures": failures}
     try:
-        coverage = command_json(["xcrun", "xccov", "view", "--report", "--json", str(result)], output / "coverage.json")
-        evidence["coverage"] = validate_coverage(coverage)
+        if coverage:
+            exported = command_json(["xcrun", "xccov", "view", "--report", "--json", str(result)],
+                                    output / "coverage.json")
+            evidence["coverage"] = validate_coverage(exported)
     except (subprocess.CalledProcessError, ValueError, OSError, VerificationError) as error:
         failures.append("Coverage export failed: " + str(error))
     try:
@@ -395,11 +397,13 @@ def boot_simulator(device):
 
 
 def execute_runtime(runtime, device_type, output, plan, required, baseline=None, reduce_motion=False,
-                    derived_data=None):
+                    derived_data=None, coverage=True):
     """Runs `required` tests on a new simulator, then deletes it.
 
     With `reduce_motion`, the simulator turns Reduce Motion on and runs only `required`; the UI
-    tests fail if the setting did not apply. `derived_data` reuses an earlier pass's build.
+    tests fail if the setting did not apply. `derived_data` reuses an earlier pass's or an
+    earlier run's build. Without `coverage`, the build isn't instrumented and the run exports
+    no coverage report.
     """
     output.mkdir()
     record = {"runtime": runtime, "plan": plan, "status": "failed", "output": str(output), "failures": [],
@@ -425,17 +429,19 @@ def execute_runtime(runtime, device_type, output, plan, required, baseline=None,
         command = ["xcodebuild", "-project", "Bookworms.xcodeproj", "-scheme", "Bookworms",
                    "-destination", "platform=tvOS Simulator,id=" + device,
                    "-derivedDataPath", str(derived_data or output / "DerivedData"), "-testPlan", plan,
-                   "-parallel-testing-enabled", "NO", "-jobs", "2", "-collect-test-diagnostics", "never",
+                   "-parallel-testing-enabled", "NO", "-collect-test-diagnostics", "never",
                    "OTHER_SWIFT_FLAGS=$(inherited) -D BOOKWORMS_OFFLINE_TESTS",
                    "-resultBundlePath", str(result), "CODE_SIGNING_ALLOWED=NO", "test"]
         if reduce_motion:
             command[-1:-1] = ["-only-testing:" + test_class for test_class in REDUCE_MOTION_TESTS]
+        if not coverage:
+            command[-1:-1] = ["-enableCodeCoverage", "NO"]
         record["command"] = command
         print(f"Running {plan} on tvOS {runtime['version']}; log: {output / 'build.log'}", flush=True)
         with (output / "build.log").open("w") as log:
             completed = subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=environment)
         record["xcodebuild_exit_code"] = completed.returncode
-        record.update(inspect_results(result, output, required, completed.returncode, baseline))
+        record.update(inspect_results(result, output, required, completed.returncode, baseline, coverage))
         record["status"] = "failed" if record["failures"] else "passed"
     except (subprocess.CalledProcessError, ValueError, OSError, VerificationError) as error:
         record["failures"].append(str(error))
@@ -558,6 +564,11 @@ def parse_arguments(argv=None):
     parser.add_argument("--baseline-dir", type=Path,
                         help="Read-only approved screenshots, organized as tvOS-VERSION/*.png, plus "
                              "tvOS-VERSION-reduce-motion/*.png for the last runtime's Reduce Motion pass")
+    parser.add_argument("--derived-data", type=Path,
+                        help="Build folder to keep between runs, so the next build is incremental; "
+                             "by default each run builds from scratch in its artifact directory")
+    parser.add_argument("--no-coverage", action="store_true",
+                        help="Build without coverage instrumentation and export no coverage report")
     args = parser.parse_args(argv)
     if args.major and (args.plan != "Local" or args.runtime):
         parser.error("--major requires the Local plan and configured matrix; omit --plan Unit and --runtime")
@@ -604,16 +615,16 @@ def main(argv=None):
                 write_report(output, report)
                 continue
             runtime_output = output / ("tvOS-" + runtime["version"])
-            derived_data = None
+            derived_data = args.derived_data.resolve() if args.derived_data else None
             if reduce_motion:
-                derived_data = runtime_output / "DerivedData"
+                derived_data = derived_data or runtime_output / "DerivedData"
                 runtime_output = output / ("tvOS-" + runtime["version"] + "-reduce-motion")
             # Baselines are kept per major version, so a point-release update keeps its references.
             baseline_name = "tvOS-" + runtime["version"].split(".")[0] + ("-reduce-motion" if reduce_motion else "")
             baseline = args.baseline_dir.resolve() / baseline_name if args.baseline_dir else None
             tests = reduce_motion_tests(required) if reduce_motion else required
             record = execute_runtime(runtime, device_type, runtime_output, args.plan, tests, baseline,
-                                     reduce_motion, derived_data)
+                                     reduce_motion, derived_data, not args.no_coverage)
             record["requested_runtime"] = requested_runtime
             report["runs"].append(record)
             write_report(output, report)

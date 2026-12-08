@@ -119,6 +119,18 @@ QUESTIONS = """\
 """
 
 
+def remove_builds(work, keep):
+    """Deletes the exported sources and every build but that of commit `keep`.
+
+    The base commit's build stays for this checkout's next run, which compares with the same
+    commit until the branch takes a newer `main`.
+    """
+    shutil.rmtree(work / "source", ignore_errors=True)
+    for build in (work / "build").glob("*"):
+        if not build.name.startswith(keep[:9]):
+            shutil.rmtree(build, ignore_errors=True)
+
+
 def git(*arguments):
     return subprocess.run(["git", *arguments], cwd=ROOT, capture_output=True, text=True).stdout.strip()
 
@@ -156,15 +168,18 @@ def build(sha, profile, work, log):
     """
     products = work / "build" / sha[:9]
     app = products / "Build/Products/Debug-appletvsimulator/Bookworms.app"
-    if (products / ".built").exists():
+    # The build holds a copy of the example profile, so a kept build is only as current as it.
+    exported = str((profile / "library-v1.json").stat().st_mtime_ns)
+    marker = products / ".built"
+    if marker.exists() and marker.read_text() == exported:
         return app
     shutil.rmtree(products, ignore_errors=True)
     source = work / "source" / sha[:9]
     shutil.rmtree(source, ignore_errors=True)
     source.mkdir(parents=True)
-    exported = quiet(["git", "archive", "--output", source / "source.tar", sha], cwd=ROOT)
-    if exported.returncode != 0 or quiet(["tar", "-xf", source / "source.tar", "-C", source]).returncode != 0:
-        sys.exit(f"Couldn't export the source of {sha[:9]}: {exported.stderr.strip()}")
+    archived = quiet(["git", "archive", "--output", source / "source.tar", sha], cwd=ROOT)
+    if archived.returncode != 0 or quiet(["tar", "-xf", source / "source.tar", "-C", source]).returncode != 0:
+        sys.exit(f"Couldn't export the source of {sha[:9]}: {archived.stderr.strip()}")
     shutil.copytree(profile, source / "ExampleProfile", dirs_exist_ok=True)
     built = subprocess.run([
         "xcodebuild", "-quiet", "-project", "Bookworms.xcodeproj", "-scheme", "Bookworms",
@@ -173,7 +188,7 @@ def build(sha, profile, work, log):
         cwd=source, stdout=log, stderr=subprocess.STDOUT)
     if built.returncode != 0 or not app.exists():
         sys.exit(f"The build of {sha[:9]} failed; log {log.name}")
-    (products / ".built").touch()
+    marker.write_text(exported)
     return app
 
 
@@ -350,7 +365,7 @@ def main():
     parser.add_argument("--list", action="store_true", help="print the views the change touches and stop")
     parser.add_argument("--record", choices=["pass", "fail"], help="record the reviewing agent's verdict for HEAD")
     parser.add_argument("--note", default="", help="with --record: one line about the review")
-    parser.add_argument("--keep-builds", action="store_true", help="keep both builds for another run")
+    parser.add_argument("--keep-builds", action="store_true", help="keep the head commit's build too, for another run")
     arguments = parser.parse_args()
     if arguments.record:
         return record(arguments.record, arguments.note)
@@ -394,8 +409,7 @@ def main():
             capture_on_apple_tv(apps, shots, book, bundle)
     finally:
         if not arguments.keep_builds:
-            shutil.rmtree(work / "build", ignore_errors=True)
-            shutil.rmtree(work / "source", ignore_errors=True)
+            remove_builds(work, base)
     missing = []
     for surface, shot in shots:
         stem = f"{surface}-{shot.name}"
