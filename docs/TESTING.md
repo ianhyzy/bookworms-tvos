@@ -12,7 +12,9 @@ Run the tests a change touches before it merges, without asking. Routine verific
 
 Build and install on the Apple TV with `python3 scripts/device-build.py`, which compiles a Release build and launches it for manual testing, only when the owner asks and outside TV quiet hours.
 
-Update affected tests alongside behavior changes, and run them. A Unit run takes about a minute; a Local run adds several minutes of UI tests; `--major` repeats Local on each runtime. Local and `--major` add one shorter Reduce Motion pass.
+Update affected tests alongside behavior changes, and run them. A Unit run takes about a minute; a Local run adds the UI tests, which take most of an hour; `--major` repeats Local on each runtime. Local and `--major` add one shorter Reduce Motion pass.
+
+UI tests run only for a change to what is on screen or to how focus moves. `python3 scripts/test-local.py --changed` applies that rule: it compares the working tree with `origin/main` (`--base BRANCH` names another branch), runs the unit tests, and runs only the UI test classes that drive what the change touches. `UI_SCOPES` in the runner maps changed files to classes. A change to services, tests of services, scripts, documentation, or the Top Shelf extension runs no UI test, so the run is the Unit plan. A file that no entry names, such as a shared view, a model, or `project.yml`, runs every class. The Reduce Motion pass runs when the Book Wall class does. The whole plan on every runtime, `--major`, runs once before each release, which is what catches a service change that breaks a screen.
 
 ## Pre-merge check
 
@@ -23,7 +25,7 @@ Run `python3 scripts/premerge.py` on a pull request's head commit before it merg
 | `tree` | The working tree has no uncommitted or untracked files, at the start and at the end, so the pass names one commit. |
 | `lint` | `xcrun swift-format lint --strict` on the Swift files changed against the base, with the repository's `.swift-format`. |
 | `build Apple TV` | A Release build of the `BookwormsDevice` scheme for the Apple TV simulator, which compiles the code that Debug-only hooks leave out. |
-| `test` | The Unit plan through `scripts/test-local.py`, on the one slim simulator that the runner creates and deletes. The step fails without starting a simulator when ten are booted (four without simslim) or less than 15 percent of memory is free. |
+| `test` | The Unit plan through `scripts/test-local.py --no-coverage`, on the one slim simulator that the runner creates and deletes. The build stays in `.local/premerge/DerivedData-test`, so the checkout's next run builds only what changed. The step fails without starting a simulator when ten are booted (four without simslim) or less than 15 percent of memory is free. |
 | `links` | Every relative link in the changed Markdown files leads to a file. |
 
 A change that touches only Markdown files, `docs/`, the README's `screenshots/`, and `LICENSE` skips `lint`, `build Apple TV`, and `test`. `--base BRANCH` compares with another branch than `origin/main`.
@@ -50,13 +52,13 @@ No launch shows the sidebar, which is closed at launch. To capture it by hand, l
 
 The last line the script prints names the bundle's `REVIEW.md`, which lists the images, the commits, the changed files, and eight fixed questions drawn from the workspace rules: regressions, physical realism, legible lettering, the camera facing the action, motion, focus, clipped or overlapping content, and eyebrow labels. Start one agent on it, which may be a Sonnet agent, and have it follow that file and end with `VERDICT: pass` or `VERDICT: fail`. After a pass, run `python3 scripts/visual-check.py --record pass`, which writes `premerge/<commit>.visual.json` beside the pre-merge pass. After a fail, fix the regression and capture the new commit. `--record` needs the bundle of the checked-out commit.
 
-`--surfaces shelf,bookWall` captures the named views instead of the mapped ones, `--head COMMIT --base COMMIT` checks another change, such as a merged one, and `--keep-builds` keeps both builds in `.local/visual-check/build/` for another run.
+`--surfaces shelf,bookWall` captures the named views instead of the mapped ones, `--head COMMIT --base COMMIT` checks another change, such as a merged one, and `--keep-builds` keeps the head commit's build in `.local/visual-check/build/` for another run. The base commit's build always stays there for the checkout's next run, and is rebuilt when the example profile changes.
 
 The check can't judge taste, performance, or focus behavior on a physical Apple TV, and a 1080p simulator screenshot can't show how the screen reads from across a room. A view that the script doesn't capture still needs a look by hand.
 
 ## Local test worker
 
-For a test-plan run, use `python3 scripts/test-worker.py --detach`. Wait for the printed worker PID to exit in a background command that the agent harness tracks, or end the agent turn with the dispatch-log path. Do not poll with repeated checks; the worker needs no model supervision. The worker disables and verifies Device Hub’s tvOS audio-output preference before booting a simulator. Unsupported audio controls block the run. See [operator instructions](../SUBAGENT-TEST-INSTRUCTIONS.md). The worker wraps the runner below, serializes runs, limits build jobs to two, stops the test runner after two hours, and writes `handoff.md` and `handoff.json`. Read these first instead of streaming build logs into an agent.
+For a test-plan run, use `python3 scripts/test-worker.py --detach`. Wait for the printed worker PID to exit in a background command that the agent harness tracks, or end the agent turn with the dispatch-log path. Do not poll with repeated checks; the worker needs no model supervision. The worker disables and verifies Device Hub’s tvOS audio-output preference before booting a simulator. Unsupported audio controls block the run. See [operator instructions](../SUBAGENT-TEST-INSTRUCTIONS.md). The worker wraps the runner below, serializes runs, stops the test runner after two hours, and writes `handoff.md` and `handoff.json`. Read these first instead of streaming build logs into an agent.
 
 `--profile unit` selects Unit; `--profile major` selects the runtime matrix. No profile runs on a device or contacts live providers. Offline builds route all app HTTP requests through fixture protocols followed by a deny-all handler. Real Keychain access is disabled, and CloudKit's existing simulator guard remains active. Unit and UI checks provide offline-enforcement evidence, including app relaunch. This is an application transport boundary, not an operating-system firewall.
 
@@ -70,7 +72,7 @@ For infrastructure maintenance, run `python3 -m unittest discover -s scripts -p 
 python3 scripts/test-local.py
 ```
 
-The runner creates a disposable Apple TV 4K simulator using the newest installed tvOS runtime. It retains the build log, `.xcresult` bundle, coverage, exported screenshots, and Markdown/JSON reports under `.local/test-results/`, then deletes only the simulator it created. Each run uses its own derived-data directory. A Local run then repeats the Book Wall navigation and offline-policy test classes on a second disposable simulator with Reduce Motion on, reusing the first build; the UI tests fail if the setting did not apply. With `--major`, this pass runs on the last runtime in the matrix and is reported as that runtime **with Reduce Motion**. It does not read 1Password or configure real accounts. Xcode and the selected tvOS runtimes must already be installed.
+The runner creates a disposable Apple TV 4K simulator using the newest installed tvOS runtime. It retains the build log, `.xcresult` bundle, coverage, exported screenshots, and Markdown/JSON reports under `.local/test-results/`, then deletes only the simulator it created. Each run builds from scratch in its own derived-data directory unless `--derived-data` names a folder to keep between runs. `--no-coverage` builds without coverage instrumentation and exports no coverage report. A Local run then repeats the Book Wall navigation and offline-policy test classes on a second disposable simulator with Reduce Motion on, reusing the first build; the UI tests fail if the setting did not apply. With `--major`, this pass runs on the last runtime in the matrix and is reported as that runtime **with Reduce Motion**. It does not read 1Password or configure real accounts. Xcode and the selected tvOS runtimes must already be installed.
 
 When [simslim](https://github.com/MobAI-App/simslim) is installed (`brew install mobai-app/tap/simslim`), the runner boots each disposable simulator with `simslim on <id>`, which turns off every simslim category of background daemons and cuts the simulator's memory footprint so more simulators fit at once. The offline tests need none of those categories: they replace CloudKit with fakes, store credentials in the local keychain, and call no on-device model. A test that needs a category, such as `icloud` or `siri`, should turn on only that one, with `--except <ids>` or `simslim enable <id> <ids>`. Without simslim, the runner boots a stock simulator. If `simslim on` fails, the runner restores a stock simulator with `simslim off`, and `report.json` records `failed` under `simslim`; the run fails if the restore fails too. Otherwise `report.json` records `full` under `simslim`. simslim changes only the simulator it creates, never other open simulators.
 
@@ -103,9 +105,9 @@ XcodeGen preserves the plans through `project.yml`. After adding Swift files, ru
 
 For a complete Mac-only cycle:
 
-1. Before implementation, retain a Local run against the starting source. Keep that result separate from checks of the changed code.
-2. Run focused tests while developing. Verify the runner and worker without Xcode using `python3 -m unittest discover -s scripts -p 'test_test_*.py'`. Run `xcrun swift-format lint --strict` on each edited Swift file.
-3. Regenerate the project if needed, finish source edits, then run `python3 scripts/test-local.py --major`. Do not edit source while it runs. Review failures before selecting any reruns.
+1. Run focused tests while developing. Verify the runner and worker without Xcode using `python3 -m unittest discover -s scripts -p 'test_test_*.py'`. Run `xcrun swift-format lint --strict` on each edited Swift file.
+2. Regenerate the project if needed, finish source edits, then run `python3 scripts/test-local.py --changed`. Do not edit source while it runs. Review failures before selecting any reruns.
+3. Before a release, run `python3 scripts/test-local.py --major`.
 4. Build the ordinary simulator executable with `xcodebuild -project Bookworms.xcodeproj -scheme BookwormsDevice -configuration Release -destination 'generic/platform=tvOS Simulator' -derivedDataPath .local/release-simulator-check/DerivedData CODE_SIGNING_ALLOWED=NO build`. Save the build log. Inspect the app and embedded Top Shelf executable with `xcrun otool -l`; neither may contain `__llvm_prf*` or `__llvm_cov*` sections. This scheme uses a coverage-disabled default plan.
 5. Review coverage, accessibility results, screenshots, documentation links, and the final diff. Record any remaining checks alongside the result artifacts. Compile `BookwormsLive` with `build-for-testing` separately when changing its checks; compilation does not verify live-provider compatibility.
 
@@ -181,7 +183,7 @@ Feature coverage is not exhaustive path coverage. Tests with generated responses
 
 ## Device release procedure
 
-1. Run Local and inspect the result and coverage report. Check newly uncovered branches against the feature table.
+1. Run `python3 scripts/test-local.py --major` and inspect the result and coverage report. Check newly uncovered branches against the feature table.
 2. Build and install with `scripts/device-build.py`. Use the stable bundle ID to preserve Keychain and app data. The script removes the project's UI-test runner.
 3. Browse forward and backward across at least two pages. Confirm each press highlights only its destination, with no intermediate highlight. Open a book, scroll a long description, and return. Confirm the same book remains selected.
 4. Check Views, Shelf, Sources, and General, and the Ambient page. Confirm AI spines is absent and My Shelf and ambient playback show covers even with saved designs. Verify count changes, ordering, both appearance modes, sidebar access, and Reduce Motion. Use Accessibility Inspector on each screen to check labels, clipped text, and contrast.

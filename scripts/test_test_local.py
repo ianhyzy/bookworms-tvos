@@ -415,6 +415,38 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(process.call_args_list[-1].args[0], ["xcrun", "simctl", "delete", device])
             build_command = process.call_args_list[0].args[0]
             self.assertIn(str(output / "DerivedData"), build_command)
+            self.assertNotIn("-enableCodeCoverage", build_command)
+
+    def test_changed_files_choose_the_ui_classes(self):
+        classes = ["BookWallNavigationTests", "OfflinePolicyUITests", "ScenarioNavigationTests",
+                   "SettingsInteractionTests", "ShelfNavigationTests", "SocialNavigationTests"]
+        for files, expected in (
+                (["Bookworms/Services/HardcoverClient.swift", "docs/TESTING.md", "scripts/premerge.py"], []),
+                (["Bookworms/Views/SettingsView.swift"], ["SettingsInteractionTests"]),
+                (["Bookworms/Models/BookWallLayout.swift"], ["BookWallNavigationTests", "OfflinePolicyUITests"]),
+                (["Bookworms/Views/BookDetailView.swift"], ["BookWallNavigationTests", "ShelfNavigationTests"]),
+                (["BookwormsUITests/SocialNavigationTests.swift"], ["SocialNavigationTests"]),
+                (["BookwormsUITests/RemoteNavigation.swift"], classes),
+                (["Bookworms/Views/CoverView.swift"], classes),
+                (["project.yml"], classes)):
+            with self.subTest(files=files):
+                self.assertEqual(runner.scoped_ui_classes(files, classes), expected)
+
+    def test_kept_build_folder_and_no_coverage_reach_xcodebuild(self):
+        device = "12345678-1234-1234-1234-123456789ABC"
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "tvOS-27.0"
+            finished = subprocess.CompletedProcess([], 65, stderr="")
+            with mock.patch.object(runner, "mute_simulator_audio", return_value={"enabled": False}), \
+                 mock.patch.object(runner, "command_text", return_value=device), \
+                 mock.patch.object(runner, "run"), \
+                 mock.patch.object(runner.subprocess, "run", return_value=finished) as process:
+                runner.execute_runtime({"version": "27.0", "identifier": "runtime"}, {"identifier": "tv"},
+                                       output, "Unit", REQUIRED, derived_data=Path("/kept"), coverage=False)
+            command = process.call_args_list[0].args[0]
+            self.assertEqual(command[command.index("-derivedDataPath") + 1], "/kept")
+            self.assertEqual(command[command.index("-enableCodeCoverage") + 1], "NO")
+            self.assertEqual(command[-1], "test")
 
     def test_failed_simulator_cleanup_invalidates_success(self):
         device = "12345678-1234-1234-1234-123456789ABC"
@@ -514,7 +546,8 @@ class ExecutionTests(unittest.TestCase):
             output = Path(directory) / "results"
             calls = []
 
-            def execute(runtime, device_type, runtime_output, plan, tests, baseline, reduce_motion, derived):
+            def execute(runtime, device_type, runtime_output, plan, tests, baseline, reduce_motion, derived, coverage,
+                        skipped=()):
                 calls.append((runtime_output.name, reduce_motion, derived and derived.parent.name, tests))
                 return {"status": "passed", "runtime": runtime, "failures": []}
 
