@@ -191,8 +191,9 @@ final class SpineSurfaceTests: XCTestCase {
         XCTAssertEqual(drawn[book.id]?.surface, surface)
     }
 
-    /// The reader's cover-edge choice, else the setting, turns a cover edge into ruled cloth
-    /// that keeps the top-board tint, and a series look copied from the design keeps the choice.
+    /// The reader's cover-edge choice, else the setting or a patchy edge, turns a cover edge into
+    /// ruled cloth that keeps the top-board tint, and a series look copied from the design keeps
+    /// the choice.
     func testCoverEdgeChoiceThenSettingDecidesTheDrawnSurface() {
         let book = sampleBook(id: 8)
         let edge = SpineSurface(
@@ -221,6 +222,14 @@ final class SpineSurfaceTests: XCTestCase {
 
         let ruled = sampleDesign(for: book, surface: solid)
         XCTAssertEqual(ruled.drawn(coverEdges: false), ruled)
+
+        let patchyEdge = SpineSurface(
+            style: "extendedEdge", grid: ["#101010", "#101010"], columns: 2, headBoard: "#202020",
+            patchy: true)
+        var patchy = sampleDesign(for: book, surface: patchyEdge)
+        XCTAssertEqual(patchy.drawn(coverEdges: true).surface, solid)
+        patchy.provenance = "reader-edge"
+        XCTAssertEqual(patchy.drawn(coverEdges: true).surface, patchyEdge)
     }
 
     // MARK: - Draw-time color formulas & 3D hardware uniforms / mesh

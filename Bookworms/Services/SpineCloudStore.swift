@@ -43,10 +43,15 @@ struct SpineSurface: Codable, Hashable, Sendable {
     let titleLead: Double?
     /// Optional uppercase `#RRGGBB` cover head-edge tint for the 3D top board overhang.
     let headBoard: String?
+    /// `true` when the companion found the cover edge patchy, such as a cap of another color,
+    /// so Book Wall draws plain cloth unless the reader turned the edge on
+    /// (`SpineDesignV1.drawn(coverEdges:)`).
+    let patchy: Bool?
 
     init(
         style: String, grid: [String]? = nil, columns: Int? = nil, seams: [Double]? = nil,
-        authorInk: String? = nil, titleLead: Double? = nil, headBoard: String? = nil
+        authorInk: String? = nil, titleLead: Double? = nil, headBoard: String? = nil,
+        patchy: Bool? = nil
     ) {
         self.style = style
         self.grid = grid
@@ -55,6 +60,7 @@ struct SpineSurface: Codable, Hashable, Sendable {
         self.authorInk = authorInk
         self.titleLead = titleLead
         self.headBoard = headBoard
+        self.patchy = patchy
     }
 
     /// Validates surface bounds and verifies at least `3.5:1` contrast against `background`
