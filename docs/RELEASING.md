@@ -57,7 +57,7 @@ Before `release.py prepare`, open the signed-in Bookworms Mac app so its launch 
 python3 -I scripts/export-example-profile.py --out ExampleProfile
 ```
 
-It reads `~/Library/Containers/gay.ian.Bookworms.Mac/Data/Library/Caches/Bookworms/library-snapshot.json`, keeps the **Read** books finished since 2024, and prints only counts. The folder holds private reading history and stays out of Git, the source digest, and the candidate's source snapshot; see [privacy](PRIVACY.md). An archive fails with "ExampleProfile/ is missing" until the folder has `library-v1.json`; other Release builds, such as `scripts/device-build.py`, only warn. Export again before each release, so Book Wall's year stays recent. Don't export while preparation runs.
+It reads the launch cache of the Mac's TestFlight copy, `library-snapshot.json` in the container under `~/Library/Containers/` whose metadata names `gay.ian.Bookworms.iOS`, which holds the Production designs, keeps the **Read** books finished since 2024, and prints only counts. The folder holds private reading history and stays out of Git, the source digest, and the candidate's source snapshot; see [privacy](PRIVACY.md). An archive fails with "ExampleProfile/ is missing" until the folder has `library-v1.json`; other Release builds, such as `scripts/device-build.py`, only warn. Export again before each release, so Book Wall's year stays recent. Don't export while preparation runs.
 
 ## Archive verification
 

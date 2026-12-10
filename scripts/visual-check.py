@@ -11,8 +11,8 @@ The script maps the files changed between the base and HEAD to views (`RULES`), 
 commits for the Apple TV simulator, and runs each view's launches (`SHOTS`) on one slim
 simulator that it creates and deletes. Each launch saves a screenshot, and a launch with motion
 also saves a short recording, reduced to twelve frames in one image, because agents read
-images, not video. The app shows the owner's real library from an exported example profile, so the bundle
-stays in the ignored `.local/visual-check/` folder: never commit or publish it.
+images, not video. The app shows the owner's real library as an example profile exported from the Mac
+TestFlight copy's launch cache, with that day's spine designs, so the bundle stays in the ignored `.local/visual-check/` folder: never commit or publish it.
 
 The bundle's `REVIEW.md` gives a reviewing agent the images and a fixed list of questions.
 After the agent reports `VERDICT: pass`, `--record pass` writes the visual-check marker, the
@@ -24,9 +24,11 @@ Run it with the Bash sandbox off, because xcodebuild can't reach the Metal toolc
 import argparse
 import bisect
 import datetime
+import hashlib
 import importlib.util
 import itertools
 import json
+import os
 import re
 import shutil
 import signal
@@ -37,6 +39,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import premerge
+
+# The example profile's exporter, whose name has hyphens, so it loads by path.
+_spec = importlib.util.spec_from_file_location("exporter", Path(__file__).with_name("export-example-profile.py"))
+exporter = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(exporter)
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = Path(__file__).resolve().parent.relative_to(ROOT)
@@ -152,13 +159,13 @@ def touched(files):
     return [name for name in SURFACES if name in found]
 
 
-def example_profile(main):
-    """Returns the folder that holds the owner's exported example profile, or None."""
-    exports = sorted((main / ".local").glob("example-profile-*"), key=lambda folder: folder.stat().st_mtime)
-    for folder in [ROOT / "ExampleProfile", main / "ExampleProfile", *reversed(exports)]:
-        if (folder / "library-v1.json").exists():
-            return folder
-    return None
+def example_profile(work, snapshot):
+    """Exports the Mac TestFlight copy's launch cache `snapshot`, which holds that day's
+    Production designs, as an example profile in `work` and returns its folder."""
+    folder = work / "profile"
+    shutil.rmtree(folder, ignore_errors=True)
+    exporter.export(json.loads(snapshot.read_text()), folder)
+    return folder
 
 
 def build(sha, profile, work, log):
@@ -169,7 +176,8 @@ def build(sha, profile, work, log):
     products = work / "build" / sha[:9]
     app = products / "Build/Products/Debug-appletvsimulator/Bookworms.app"
     # The build holds a copy of the example profile, so a kept build is only as current as it.
-    exported = str((profile / "library-v1.json").stat().st_mtime_ns)
+    exported = hashlib.sha256(
+        b"".join((profile / name).read_bytes() for name in sorted(os.listdir(profile)))).hexdigest()
     marker = products / ".built"
     if marker.exists() and marker.read_text() == exported:
         return app
@@ -387,14 +395,14 @@ def main():
         return
     if head == git("rev-parse", "HEAD") and git("status", "--porcelain"):
         sys.exit("Commit or remove the uncommitted changes first: the check captures the HEAD commit.")
-    main_checkout = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).parent
-    profile = example_profile(main_checkout)
-    if not profile:
-        sys.exit(f"No example profile. Export one: python3 -I {SCRIPTS}/export-example-profile.py --out ExampleProfile")
+    snapshot = exporter.testflight_snapshot()
+    if not snapshot:
+        sys.exit("No launch cache from the Mac's TestFlight copy; open it once, signed in, and run again.")
+    work = ROOT / ".local" / "visual-check"
+    profile = example_profile(work, snapshot)
     library = json.loads((profile / "library-v1.json").read_text())
     book = library["sources"][0]["books"][0]["id"]
 
-    work = ROOT / ".local" / "visual-check"
     bundle = work / head[:9]
     shutil.rmtree(bundle, ignore_errors=True)
     bundle.mkdir(parents=True)
