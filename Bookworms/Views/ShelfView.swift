@@ -11,6 +11,7 @@ struct ShelfView: View {
     @AppStorage("dateFormat") private var dateFormat = AppDateFormat.monthName
     @AppStorage("woodBackground") private var woodBackground = true
     @AppStorage("fontStyle") private var fontStyle = AppFontStyle.serif
+    @AppStorage("coverEdges") private var coverEdges = true
     /// The profile link the ambient QR code option was turned on for (`AmbientView`).
     @AppStorage("ambientProfileCodeLink") private var profileCodeLink = ""
     let library: LibraryModel
@@ -101,8 +102,8 @@ struct ShelfView: View {
         var mates: [Int: [Book]] = [:]
         if BookPresentation.showsCompanionSpines {
             for book in books + sources.values {
-                designs[book.id] = library.spineDesigns[book.id]
-                looks[book.id] = library.lookDesigns[book.id]
+                designs[book.id] = library.spineDesigns[book.id]?.drawn(coverEdges: coverEdges)
+                looks[book.id] = library.lookDesigns[book.id]?.drawn(coverEdges: coverEdges)
                 mates[book.id] = library.seriesMates[book.id]
             }
         }

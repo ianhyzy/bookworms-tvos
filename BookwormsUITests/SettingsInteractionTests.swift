@@ -91,8 +91,8 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     /// **Settings → Spines** names the model behind each cached companion design, with a count.
-    /// It has no controls, so Down leaves focus on its tab, and Left and Right move along the
-    /// tabs with one focus update each.
+    /// Down moves from its tab to the **Cover edges on spines** toggle and Up returns, and Left
+    /// and Right move along the tabs, with one focus update each.
     func testSpinesNamesEachDesignsModelWithCountedFocus() {
         let app = XCUIApplication()
         app.launchArguments = [
@@ -122,7 +122,9 @@ final class SettingsInteractionTests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
 
-        RemoteNavigation.pressWithoutMoving(.down, in: app, from: spines)
+        let coverEdges = app.descendants(matching: .any)["cover-edges-toggle"].firstMatch
+        RemoteNavigation.press(.down, in: app, expecting: coverEdges)
+        RemoteNavigation.press(.up, in: app, expecting: spines)
         RemoteNavigation.press(.right, in: app, expecting: tabs.buttons["Sources"])
         RemoteNavigation.press(.left, in: app, expecting: spines)
         RemoteNavigation.press(.left, in: app, expecting: tabs.buttons["Shelf"])
