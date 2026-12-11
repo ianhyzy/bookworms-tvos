@@ -291,6 +291,37 @@ extension SpineDesignV1 {
     /// keep.
     var hasReaderEdits: Bool { hasReaderColors || hasReaderFont }
 
+    /// The `provenance` tokens of the reader's cover-edge choice on the iPhone or Mac
+    /// (`SpineDesignV1.readerEdgeToken` in the iOS app): `reader-edge` draws a cover-edge
+    /// `surface`, and `reader-solid` draws the design's own cloth instead.
+    static let readerEdgeToken = "reader-edge"
+    static let readerSolidToken = "reader-solid"
+
+    /// The reader's cover-edge choice: `true` for the edge, `false` for solid cloth, or `nil`
+    /// when the reader hasn't chosen, so the **Cover edges on spines** setting decides, except
+    /// for a patchy edge (`SpineSurface.patchy`), which draws as cloth.
+    var coverEdgeChoice: Bool? {
+        let tokens = provenance?.split(separator: " ") ?? []
+        if tokens.contains(where: { $0 == Self.readerEdgeToken }) { return true }
+        if tokens.contains(where: { $0 == Self.readerSolidToken }) { return false }
+        return nil
+    }
+
+    /// This design as Book Wall draws it: a cover-edge `surface` (`extendedEdge` or
+    /// `bandedEdge`) that the reader's choice, or without one `coverEdges` or a patchy edge,
+    /// turns off becomes plain ruled cloth in `backgroundHex` that keeps the edge's top-board
+    /// tint, as the iPhone and Mac draw it (`SpineDesignV1.drawnSurface(coverEdges:)` in the iOS app).
+    /// `backgroundHex` already reads against the lettering, because the builder checks it for
+    /// readers that ignore `surface`.
+    func drawn(coverEdges: Bool) -> SpineDesignV1 {
+        guard let edge = surface, ["extendedEdge", "bandedEdge"].contains(edge.style),
+            !(coverEdgeChoice ?? (coverEdges && edge.patchy != true))
+        else { return self }
+        var design = self
+        design.surface = SpineSurface(style: "solidRuled", headBoard: edge.headBoard)
+        return design
+    }
+
     /// The `provenance` token that names the model that made the design, such as
     /// "model:apple/on-device", as the iPhone and Mac read it (`SpineDesignV1.modelToken` in the
     /// iOS app), so a look copied from the design records the same tier on every device.

@@ -191,6 +191,55 @@ final class SpineSurfaceTests: XCTestCase {
         XCTAssertEqual(drawn[book.id]?.surface, surface)
     }
 
+    /// The reader's cover-edge choice, else the setting or a patchy edge, turns a cover edge into
+    /// ruled cloth that keeps the top-board tint, and a series look copied from the design keeps
+    /// the choice.
+    func testCoverEdgeChoiceThenSettingDecidesTheDrawnSurface() {
+        let book = sampleBook(id: 8)
+        let edge = SpineSurface(
+            style: "extendedEdge", grid: ["#101010", "#101010"], columns: 2,
+            titleLead: 0.2, headBoard: "#202020")
+        let solid = SpineSurface(style: "solidRuled", headBoard: "#202020")
+        var design = sampleDesign(for: book, surface: edge)
+
+        XCTAssertNil(design.coverEdgeChoice)
+        XCTAssertEqual(design.drawn(coverEdges: true).surface, edge)
+        XCTAssertEqual(design.drawn(coverEdges: false).surface, solid)
+
+        design.provenance = "model:apple/pcc reader-solid"
+        XCTAssertEqual(design.coverEdgeChoice, false)
+        XCTAssertEqual(design.drawn(coverEdges: true).surface, solid)
+        XCTAssertNil(
+            BookWallLocalSpine.style(for: book, cover: nil, design: design.drawn(coverEdges: true))
+                .typography.titleLead)
+
+        design.provenance = "model:apple/pcc reader-edge"
+        XCTAssertEqual(design.drawn(coverEdges: false).surface, edge)
+        let look = SeriesLookV1(
+            key: SeriesLookKey(seriesID: 3, group: "|marenhalstead"), design: design,
+            createdAt: design.generatedAt)
+        XCTAssertEqual(look.design(for: book).coverEdgeChoice, true)
+
+        // A long backup model token is shortened so the reader's choice fits in 80 characters.
+        design.provenance = "model:custom/" + String(repeating: "m", count: 67) + " reader-solid"
+        let longLook = SeriesLookV1(
+            key: SeriesLookKey(seriesID: 3, group: "|marenhalstead"), design: design,
+            createdAt: design.generatedAt)
+        XCTAssertTrue(SpineDesignV1.isShortLine(longLook.provenance))
+        XCTAssertEqual(longLook.design(for: book).coverEdgeChoice, false)
+
+        let ruled = sampleDesign(for: book, surface: solid)
+        XCTAssertEqual(ruled.drawn(coverEdges: false), ruled)
+
+        let patchyEdge = SpineSurface(
+            style: "extendedEdge", grid: ["#101010", "#101010"], columns: 2, headBoard: "#202020",
+            patchy: true)
+        var patchy = sampleDesign(for: book, surface: patchyEdge)
+        XCTAssertEqual(patchy.drawn(coverEdges: true).surface, solid)
+        patchy.provenance = "reader-edge"
+        XCTAssertEqual(patchy.drawn(coverEdges: true).surface, patchyEdge)
+    }
+
     // MARK: - Draw-time color formulas & 3D hardware uniforms / mesh
 
     func testSolidRuleColorRespectsContrastThresholdAndFallback() throws {
