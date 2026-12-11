@@ -220,6 +220,14 @@ final class SpineSurfaceTests: XCTestCase {
             createdAt: design.generatedAt)
         XCTAssertEqual(look.design(for: book).coverEdgeChoice, true)
 
+        // A long backup model token is shortened so the reader's choice fits in 80 characters.
+        design.provenance = "model:custom/" + String(repeating: "m", count: 67) + " reader-solid"
+        let longLook = SeriesLookV1(
+            key: SeriesLookKey(seriesID: 3, group: "|marenhalstead"), design: design,
+            createdAt: design.generatedAt)
+        XCTAssertTrue(SpineDesignV1.isShortLine(longLook.provenance))
+        XCTAssertEqual(longLook.design(for: book).coverEdgeChoice, false)
+
         let ruled = sampleDesign(for: book, surface: solid)
         XCTAssertEqual(ruled.drawn(coverEdges: false), ruled)
 

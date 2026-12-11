@@ -309,9 +309,8 @@ extension SpineDesignV1 {
 
     /// This design as Book Wall draws it: a cover-edge `surface` (`extendedEdge` or
     /// `bandedEdge`) that the reader's choice, or without one `coverEdges` or a patchy edge,
-    /// turns off becomes
-    /// plain ruled cloth in `backgroundHex` that keeps the edge's top-board tint, as the iPhone
-    /// and Mac draw it (`SpineDesignV1.drawnSurface(coverEdges:)` in the iOS app).
+    /// turns off becomes plain ruled cloth in `backgroundHex` that keeps the edge's top-board
+    /// tint, as the iPhone and Mac draw it (`SpineDesignV1.drawnSurface(coverEdges:)` in the iOS app).
     /// `backgroundHex` already reads against the lettering, because the builder checks it for
     /// readers that ignore `surface`.
     func drawn(coverEdges: Bool) -> SpineDesignV1 {

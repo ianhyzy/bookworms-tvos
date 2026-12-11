@@ -407,16 +407,18 @@ struct SeriesLookV1: Codable, Equatable, Sendable {
 
 extension SeriesLookV1 {
     /// A look for `key` copied from `design`, a group member's saved design, with the design's
-    /// tier tokens and the reader's cover-edge choice as its `provenance`. A design the reader recolored or set in another font
-    /// (`hasReaderEdits`) gives the look the reader's colors and font, so the look counts as
+    /// tier tokens and the reader's cover-edge choice as its `provenance`, which stays within 80
+    /// characters by shortening the model token, as the iPhone's look does. A design the reader
+    /// recolored or set in another font (`hasReaderEdits`) gives the look the reader's colors and font, so the look counts as
     /// edited at `createdAt`, as the iPhone's look does, and no upgrade replaces them.
     init(key: SeriesLookKey, design: SpineDesignV1, createdAt: Date) {
         let awaitsFont = design.provenance?.split(separator: " ").contains("font:system") == true
         let coverEdge = design.coverEdgeChoice.map {
             $0 ? SpineDesignV1.readerEdgeToken : SpineDesignV1.readerSolidToken
         }
-        let tokens = [design.modelToken, awaitsFont ? "font:system" : nil, coverEdge]
-            .compactMap(\.self)
+        let kept = [awaitsFont ? "font:system" : nil, coverEdge].compactMap(\.self)
+        let room = 80 - kept.reduce(0) { $0 + $1.count + 1 }
+        let tokens = (design.modelToken.map { [String($0.prefix(room))] } ?? []) + kept
         self.init(
             accountID: design.accountID, seriesID: key.seriesID, group: key.group,
             sourceBookID: design.bookID, origin: design.generatorVersion, createdAt: createdAt,
