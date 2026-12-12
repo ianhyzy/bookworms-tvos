@@ -346,10 +346,15 @@ final class BookWallScene {
         if let bakedWall {
             renderer.setBackdrop(resting: bakedWall.resting, detail: bakedWall.detail)
         }
-        if let shownWall, !shownWall.books.isEmpty {
-            renderer.show(shownWall, stage: stage, falls: !isSettled)
-            renderer.focus(focusedID, decor: decor)
-        }
+        showCurrentWall()
+    }
+
+    /// Hands the renderer the shown wall with the current `stage`, which it keeps until the
+    /// next `show`. A wall that is still falling falls from the start.
+    private func showCurrentWall() {
+        guard let renderer, let shownWall, !shownWall.books.isEmpty else { return }
+        renderer.show(shownWall, stage: stage, falls: !isSettled)
+        renderer.focus(focusedID, decor: decor)
     }
 
     /// Where the label, contact shadow, and ribbon sit now.
@@ -421,7 +426,8 @@ final class BookWallScene {
     func updateHostViewport(size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
         hostViewportSize = size
-        updateSceneViewport()
+        // The renderer draws with the stage it was shown, so a new framing needs a new show.
+        if updateSceneViewport() { showCurrentWall() }
     }
 
     func configure(
@@ -524,11 +530,13 @@ final class BookWallScene {
         renderer?.focus(id, decor: decor)
     }
 
-    /// Fits the shelf and the complete drop envelope to the host viewport.
-    private func updateSceneViewport() {
+    /// Fits the shelf and the complete drop envelope to the host viewport. Returns whether the
+    /// framing changed.
+    @discardableResult
+    private func updateSceneViewport() -> Bool {
         guard renderBounds.width > 0, renderBounds.height > 0,
             renderBounds.size != viewportSize
-        else { return }
+        else { return false }
         viewportSize = renderBounds.size
         cancelTransition()
         wallCameraDepth = Self.wallCameraDepth(
@@ -538,6 +546,7 @@ final class BookWallScene {
         dropHeight = max(dropHeight, frameTop + thickest)
         fitBackdrop()
         publishFocusFrames()
+        return true
     }
 
     private var focalLength: Float { Self.focalLength(in: renderBounds) }
