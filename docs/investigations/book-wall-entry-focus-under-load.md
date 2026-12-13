@@ -37,8 +37,23 @@ In the failing lane, Select took 2.2 seconds to return, and the test polled for 
 - Whether app code or the tvOS focus engine causes the extra updates. `BookWallView` places the spines from their planned resting frames so that they exist in the page's first render and `.defaultFocus` finds the entry book in one update; under load, something in that handoff takes two more steps.
 - Whether the Reduce Motion lane is more exposed, or simply ran while the load was heaviest.
 
+## Recurrences
+
+- **2026-12-07, build 20.** `testBackThroughDetailsOnAFilteredShelfKeepsTheWallDetails` timed out waiting for focus on **Back** in a release run.
+- **2026-12-10, build 22.** Four Book Wall navigation tests failed with the same 8-for-6 count in the release run; a rerun passed.
+- **2026-12-12, build 23.** `testBackFromDetailFilterReturnsToDetailsWithoutAnotherFlight` failed with the same count, at the same `openWall()` press, in the standard tvOS 27.2 lane. The iPhone and Mac app's `release.sh archive` ran for iOS and macOS during the plan.
+
+## Focus logging under load (2026-12-13)
+
+A temporary build logged each native focus update's previous and next item, with their frames, from `FocusTransitionProbe`.
+
+- On an idle Mac, the failing test passed 25 times in a row, and the whole `BookWallNavigationTests` class passed about five times (98 test runs).
+- With ten busy loops pinning the Mac's ten cores, the failing test alone still passed 25 times.
+- With the same load, the whole class failed in most tests, but not with the 8-for-6 count: XCTest timed out waiting to see `book-wall-8` focused. The logs show that the app made the one expected update, from the sidebar row to the entry spine, within a second of Select. The test's accessibility snapshots were too slow to see it within five seconds. Busy loops starve XCTest more than the app, so this load doesn't reproduce the original failure.
+- No logged launch showed the two extra updates. Where the intermediate updates land is still unknown.
+
 ## If it happens again
 
 - Check what else the Mac was running. A failure of these tests on an idle Mac is new information; a failure under load matches this note.
 - To find where focus lands, record the focused element with each native focus update in the failing lane and compare it with a passing run.
-- Don't run other builds or renders while the release plan runs.
+- Don't run other builds or renders while the release plan runs, including the iPhone and Mac app's archives.
