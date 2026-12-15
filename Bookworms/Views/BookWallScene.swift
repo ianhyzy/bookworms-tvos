@@ -1880,15 +1880,15 @@ enum BookWallSpineTexture {
         context.restoreGState()
     }
 
-    /// Composites the lettering over flat cloth (or a precomputed `SpineSurface` grid), for an
+    /// Composites the lettering over flat cloth (or the cover edge `edge` paints), for an
     /// opaque, lit spine surface: the cloth's relief along the boards' edges and, on a thick book,
     /// blind-stamped bands, as `SpineView` draws them; then the lettering; then, on solid spines,
     /// the cover's `edgeColors` (head to tail) folding over the front joint at half strength.
-    /// Edge surfaces (`"extendedEdge"`, `"bandedEdge"`) suppress the joint fold. Lit lettering
+    /// A cover edge suppresses the joint fold. Lit lettering
     /// reads about 10% dimmer than unlit lettering, so a light additive pass brightens it.
     static func filled(
         _ lettering: CGImage, book: Book, cloth: StyleColor, edgeColors: [StyleColor],
-        surface: SpineSurface? = nil
+        edge: SpineEdgePaint? = nil
     ) -> CGImage? {
         let size = CGSize(width: lettering.width, height: lettering.height)
         let format = UIGraphicsImageRendererFormat()
@@ -1898,9 +1898,9 @@ enum BookWallSpineTexture {
         let image = UIGraphicsImageRenderer(size: size, format: format)
             .image { context in
                 let cg = context.cgContext
-                if let surface,
-                    let surfaceImage = SpineSurfaceRenderer.makeImage(
-                        surface: surface, width: lettering.width, height: lettering.height)
+                if let edge,
+                    let surfaceImage = SpineEdgeRenderer.image(
+                        edge, width: lettering.width, height: lettering.height)
                 {
                     UIImage(cgImage: surfaceImage).draw(in: CGRect(origin: .zero, size: size))
                 } else {
@@ -1933,7 +1933,7 @@ enum BookWallSpineTexture {
                 image.draw(in: CGRect(origin: .zero, size: size))
                 image.draw(
                     in: CGRect(origin: .zero, size: size), blendMode: .plusLighter, alpha: 0.1)
-                if surface?.suppressesCoverFold != true {
+                if edge == nil {
                     drawFold(
                         edgeColors, opacity: 0.5,
                         in: CGRect(x: 0, y: 0, width: size.width, height: size.height * foldShare),

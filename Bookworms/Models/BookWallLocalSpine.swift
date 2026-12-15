@@ -13,6 +13,9 @@ enum BookWallLocalSpine {
         var designAccent: StyleColor? = nil
         /// Optional precomputed edge or ruled surface from a companion design or series look.
         var surface: SpineSurface? = nil
+        /// The reader's pick of how a cover edge paints (`SpineEdgeStyle.choice(in:)`), or `nil`
+        /// for the book's automatic style.
+        var edgeStyle: SpineEdgeStyle? = nil
 
         /// The color of a five-star book's sprayed edges and of its headband's second stripe,
         /// as on the iPhone: the design's accent, else the lettering mixed 45 percent toward
@@ -28,6 +31,17 @@ enum BookWallLocalSpine {
             guard surface?.isSolidRuled == true else { return nil }
             return SpineSurface.solidRuleColor(
                 cloth: background, ink: foreground, accent: accent)
+        }
+
+        /// The paint of `book`'s cover edge with `lettering` along a spine `length` long, or
+        /// `nil` without an edge, as the iPhone's `SpineView` paints it.
+        func edgePaint(book: Book, lettering: SpineLettering, length: CGFloat) -> SpineEdgePaint? {
+            surface.flatMap {
+                SpineEdgePaint(
+                    surface: $0, bookID: book.id, title: book.spineTitle, choice: edgeStyle,
+                    cloth: background.hex, ink: foreground.hex,
+                    titleEnd: lettering.titleEnd(spineLength: length))
+            }
         }
     }
 
@@ -128,7 +142,8 @@ enum BookWallLocalSpine {
             return Style(
                 background: background, foreground: foreground,
                 typography: typography(for: book, design: design),
-                designAccent: try? StyleColor(hex: design.accentHex), surface: design.surface)
+                designAccent: try? StyleColor(hex: design.accentHex), surface: design.surface,
+                edgeStyle: SpineEdgeStyle.choice(in: design.provenance))
         }
         let sampled = style(for: book, samples: cover.flatMap(sampleColors) ?? [])
         guard let design else { return sampled }

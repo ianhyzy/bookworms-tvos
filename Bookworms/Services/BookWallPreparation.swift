@@ -601,7 +601,9 @@ actor BookWallRasterizer {
             .flatMap {
                 BookWallSpineTexture.filled(
                     $0, book: slot.book, cloth: style.background, edgeColors: edge,
-                    surface: style.surface)
+                    edge: style.edgePaint(
+                        book: slot.book, lettering: slot.lettering,
+                        length: CGFloat(slot.spineWallWidth) * CGFloat(slot.pointsPerUnit)))
             }
         return Images(
             style: style, spine: spine, spineMips: spine.flatMap(BookWallSpineTexture.Mips.init),

@@ -42,6 +42,12 @@ struct SpineLettering: Equatable, Sendable {
     let leadingInset: CGFloat
     /// The margin at the tail end of `length`.
     let inset: CGFloat
+
+    /// Where the title's letters end along a spine `spineLength` long, as a share of it from
+    /// the head, for the cover edge's Fade (`SpineEdgePaint.titleEnd`).
+    func titleEnd(spineLength: CGFloat) -> Double {
+        spineLength > 0 ? Double((leadingInset + titleTextWidth) / spineLength) : 0
+    }
 }
 
 /// Measures spine lettering by the iPhone and Mac app's rule, with the Apple TV's minimum

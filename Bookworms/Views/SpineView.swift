@@ -10,6 +10,7 @@ struct SpineView: View {
     let lettering: SpineLettering
     let isFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let width = dimensions.width
@@ -23,10 +24,11 @@ struct SpineView: View {
                 .shadow(
                     color: .black.opacity(isFocused ? 0.42 : 0.24), radius: isFocused ? 16 : 5,
                     x: 3, y: isFocused ? 6 : 2)
-            if let surface = style.surface,
-                let slices = SpineSurfaceRenderer.makeSlices(surface: surface)
-            {
-                surfaceBackground(slices, length: height, thickness: width)
+            if let image = edgeImage(length: height, thickness: width) {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: height, height: width)
                     .rotationEffect(.degrees(90))
                     .frame(width: width, height: height)
                     .clipShape(.rect(cornerRadius: corner))
@@ -109,27 +111,19 @@ struct SpineView: View {
         .padding(.trailing, lettering.inset)
     }
 
-    /// Renders tiny native-grid `SpineSurfaceRenderer.Slice` images horizontally (head at left,
-    /// cover hinge edge at top) so the GPU upscales natively without CPU bitmap resampling.
-    private func surfaceBackground(
-        _ slices: [SpineSurfaceRenderer.Slice], length: CGFloat, thickness: CGFloat
-    ) -> some View {
-        let lastIndex = slices.count - 1
-        return HStack(spacing: 0) {
-            ForEach(Array(slices.enumerated()), id: \.offset) { index, slice in
-                let x0 = index == 0 ? 0 : (slice.start * length).rounded()
-                let x1 = index == lastIndex ? length : (slice.end * length).rounded()
-                let sliceWidth = max(0, x1 - x0)
-                if sliceWidth > 0 {
-                    Image(decorative: slice.image, scale: 1)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: sliceWidth, height: thickness)
-                        .clipped()
-                }
-            }
-        }
-        .frame(width: length, height: thickness)
+    /// The cover edge painted lying flat, head at the left, as `SpineEdgeRenderer` paints it,
+    /// or `nil` without one. Shelf styles come from this device's own generator, which records
+    /// no edge-style pick, so the book's automatic style paints.
+    private func edgeImage(length: CGFloat, thickness: CGFloat) -> CGImage? {
+        guard let surface = style.surface,
+            let paint = SpineEdgePaint(
+                surface: surface, bookID: book.id, title: book.spineTitle, choice: nil,
+                cloth: style.background.hex, ink: style.foreground.hex,
+                titleEnd: lettering.titleEnd(spineLength: length))
+        else { return nil }
+        let (pixelWidth, pixelHeight) = SpineEdgeRenderer.pixelSize(
+            length: length, thickness: thickness, scale: displayScale)
+        return SpineEdgeRenderer.image(paint, width: pixelWidth, height: pixelHeight)
     }
 
     /// Subtle head/tail hairline rules (omitted on stamped thick books) and center separator dot

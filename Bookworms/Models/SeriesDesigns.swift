@@ -307,6 +307,10 @@ extension SpineDesignV1 {
         return nil
     }
 
+    /// The reader's pick of how the cover edge paints on the iPhone or Mac, or `nil` for the
+    /// book's automatic style (`SpineEdgeStyle.choice(in:)`).
+    var edgeStyleChoice: SpineEdgeStyle? { SpineEdgeStyle.choice(in: provenance) }
+
     /// This design as Book Wall draws it: a cover-edge `surface` (`extendedEdge` or
     /// `bandedEdge`) that the reader's choice, or without one `coverEdges` or a patchy edge,
     /// turns off becomes plain ruled cloth in `backgroundHex` that keeps the edge's top-board
