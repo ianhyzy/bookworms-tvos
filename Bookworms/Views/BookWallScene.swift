@@ -1898,10 +1898,16 @@ enum BookWallSpineTexture {
         let image = UIGraphicsImageRenderer(size: size, format: format)
             .image { context in
                 let cg = context.cgContext
+                // The edge paints at the shelf's capped size (`pixelSize`) and stretches to the
+                // texture: its gradients survive the stretch, and a full-size paint costs Book
+                // Wall's preparation several times as much.
+                let (edgeWidth, edgeHeight) = SpineEdgeRenderer.pixelSize(
+                    length: size.width, thickness: size.height, scale: 1)
                 if let edge,
                     let surfaceImage = SpineEdgeRenderer.image(
-                        edge, width: lettering.width, height: lettering.height)
+                        edge, width: edgeWidth, height: edgeHeight)
                 {
+                    cg.interpolationQuality = .high
                     UIImage(cgImage: surfaceImage).draw(in: CGRect(origin: .zero, size: size))
                 } else {
                     cloth.uiColor.setFill()
