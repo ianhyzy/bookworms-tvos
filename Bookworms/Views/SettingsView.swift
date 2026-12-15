@@ -13,6 +13,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("appearance") private var appearance = AppAppearance.system
     @AppStorage("woodBackground") private var woodBackground = true
+    /// Whether spines draw their cover edges; the **Solid cover spines** toggle shows its inverse.
     @AppStorage("coverEdges") private var coverEdges = true
     @AppStorage("spoilerPolicy") private var spoilerPolicy = SpoilerPolicy.alwaysHide
     @State private var apiKey = ""
@@ -322,7 +323,7 @@ struct SettingsView: View {
 
     /// Which models made the spine designs the library draws, with a count for each, read from
     /// the cached designs (`LibraryModel.designMakers`), which devices design spines, and why a
-    /// book can look different on another device, and the **Cover edges on spines** toggle,
+    /// book can look different on another device, and the **Solid cover spines** toggle,
     /// which the iPhone and Mac have under the same name. It fits on one screen.
     private var spinesSettings: some View {
         let designs = library.designMakers
@@ -350,9 +351,12 @@ struct SettingsView: View {
                 .accessibilityIdentifier("spine-makers")
             }
             if let spinesNote = library.spinesNote { note(spinesNote) }
-            Toggle("Cover edges on spines", isOn: $coverEdges)
-                .font(.system(size: 26))
-                .accessibilityIdentifier("cover-edges-toggle")
+            Toggle(
+                "Solid cover spines",
+                isOn: Binding(get: { !coverEdges }, set: { coverEdges = !$0 })
+            )
+            .font(.system(size: 26))
+            .accessibilityIdentifier("solid-spines-toggle")
         } trailing: {
             settingLabel(
                 "Which devices design spines",

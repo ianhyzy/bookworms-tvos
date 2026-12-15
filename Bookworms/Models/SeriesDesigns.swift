@@ -298,7 +298,7 @@ extension SpineDesignV1 {
     static let readerSolidToken = "reader-solid"
 
     /// The reader's cover-edge choice: `true` for the edge, `false` for solid cloth, or `nil`
-    /// when the reader hasn't chosen, so the **Cover edges on spines** setting decides, except
+    /// when the reader hasn't chosen, so the **Solid cover spines** setting decides, except
     /// for a patchy edge (`SpineSurface.patchy`), which draws as cloth.
     var coverEdgeChoice: Bool? {
         let tokens = provenance?.split(separator: " ") ?? []
