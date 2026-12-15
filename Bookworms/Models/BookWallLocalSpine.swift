@@ -20,6 +20,9 @@ enum BookWallLocalSpine {
         /// The book whose automatic edge style paints (`SpineEdgeSource`), or `nil` for the book
         /// itself.
         var edgeSource: SpineEdgeSource? = nil
+        /// Whether the design turns the separator dot on (`SeparatorDot.isOn(in:)`), which
+        /// draws on a book that offers it.
+        var separatorDot = false
 
         /// The color of a five-star book's sprayed edges and of its headband's second stripe,
         /// as on the iPhone: the design's accent, else the lettering mixed 45 percent toward
@@ -148,7 +151,8 @@ enum BookWallLocalSpine {
             return Style(
                 background: background, foreground: foreground,
                 typography: typography(for: book, design: design),
-                designAccent: try? StyleColor(hex: design.accentHex), surface: design.surface)
+                designAccent: try? StyleColor(hex: design.accentHex), surface: design.surface,
+                separatorDot: SeparatorDot.isOn(in: design))
         }
         let sampled = style(for: book, samples: cover.flatMap(sampleColors) ?? [])
         guard let design else { return sampled }

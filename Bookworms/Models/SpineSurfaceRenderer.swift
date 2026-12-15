@@ -67,7 +67,12 @@ extension SpineSurface {
         /// Center separator dot diameter.
         let dotDiameter: CGFloat
 
-        init(book: Book, length: CGFloat, thickness: CGFloat, lettering: SpineLettering) {
+        /// `separatorDot` says whether the spine's design turns the dot on; the dot still needs
+        /// a book that offers it (`SeparatorDot.isOffered(surface:pages:)`) and room.
+        init(
+            book: Book, length: CGFloat, thickness: CGFloat, lettering: SpineLettering,
+            separatorDot: Bool
+        ) {
             ruleHeight = thickness * Self.ruleHeightShare
             if SpineView.stamps(book) {
                 headRuleX = nil
@@ -91,7 +96,11 @@ extension SpineSurface {
 
             let diameter = max(3.5, thickness * 0.065)
             dotDiameter = diameter
-            guard lettering.titleTextWidth > 0, lettering.authorWidth > 0 else {
+            // Intentionally on only some spines: the dot is an occasional detail, on about one
+            // longer book in five unless the reader chose (`SeparatorDot`).
+            guard separatorDot, (book.pages ?? 0) >= SeparatorDot.minimumPages,
+                lettering.titleTextWidth > 0, lettering.authorWidth > 0
+            else {
                 dotCenterX = nil
                 return
             }

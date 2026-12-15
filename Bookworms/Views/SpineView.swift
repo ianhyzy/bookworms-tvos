@@ -42,8 +42,10 @@ struct SpineView: View {
                     .padding(.horizontal, width * 0.1)
             }
             if let ruleColor = style.solidRuleColor {
+                // My Shelf's styles carry no reader choice, so the default pick decides.
                 let rules = SpineSurface.RuleLayout(
-                    book: book, length: height, thickness: width, lettering: lettering)
+                    book: book, length: height, thickness: width, lettering: lettering,
+                    separatorDot: SeparatorDot.isPicked(seed: book.id))
                 solidRulesOverlay(rules, color: ruleColor, length: height, thickness: width)
                     .rotationEffect(.degrees(90))
                     .frame(width: width, height: height)

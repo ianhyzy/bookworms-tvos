@@ -133,7 +133,9 @@ final class LibraryModel {
             if link?.ownLook == true { continue }
             if let key = SeriesDesigns.lookKey(of: book, link: link), let look = looks[key] {
                 if drawn[book.id] == nil { looked[key, default: []].append(book) }
+                // Each member's copy carries the look's dot pick, so the series agrees.
                 drawn[book.id] = look.design(for: book)
+                    .pickingSeparatorDot(seed: look.sourceBookID)
                 edges[book.id] = SpineEdgeSource(
                     bookID: look.sourceBookID, title: titles[look.sourceBookID] ?? "")
             } else if ranked[book.id] == nil {
