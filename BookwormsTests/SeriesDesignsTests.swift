@@ -455,7 +455,7 @@ final class SeriesDesignsTests: XCTestCase {
 
         // The pick on book 3's own design applies to book 3 alone.
         var picked = design(for: books[2])
-        picked.provenance = "model:apple/pcc reader-style-halftone"
+        picked.provenance = "model:apple/pcc edge:h"
         let designs = [3: picked]
         XCTAssertEqual(
             BookWallPreparation.edge(of: books[2], edges: drawing.edges, designs: designs).choice,

@@ -1884,8 +1884,8 @@ enum BookWallSpineTexture {
     /// opaque, lit spine surface: the cloth's relief along the boards' edges and, on a thick book,
     /// blind-stamped bands, as `SpineView` draws them; then the lettering; then, on solid spines,
     /// the cover's `edgeColors` (head to tail) folding over the front joint at half strength.
-    /// A cover edge suppresses the joint fold. Lit lettering
-    /// reads about 10% dimmer than unlit lettering, so a light additive pass brightens it.
+    /// A cover edge suppresses the joint fold. Lit lettering reads about 10% dimmer than unlit
+    /// lettering, so a light additive pass brightens it.
     static func filled(
         _ lettering: CGImage, book: Book, cloth: StyleColor, edgeColors: [StyleColor],
         edge: SpineEdgePaint? = nil

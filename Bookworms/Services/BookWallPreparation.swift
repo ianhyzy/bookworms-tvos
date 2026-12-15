@@ -25,7 +25,7 @@ struct BookWallPreparedWall {
     /// The books sharing each wall book's design (`LibraryModel.seriesMates`), keyed by book ID.
     let mates: [Int: [Book]]
     /// The volume whose automatic edge style each wall book paints (`LibraryModel.edgeSources`).
-    var edges: [Int: SpineEdgeSource] = [:]
+    let edges: [Int: SpineEdgeSource]
     /// The app font style the shelf labels, the hint, and the spines' format icons use.
     let fontStyle: AppFontStyle
     /// The design each spine was drawn from, by book ID, for wall books and their series
@@ -319,7 +319,8 @@ final class BookWallPreparation {
                 let made = await rasterizer.prepare(
                     slot: slot, in: layout, cover: cover, source: source,
                     design: drawn[slot.book.id],
-                    edge: Self.edge(of: slot.book, edges: year.input.edges, designs: year.input.designs),
+                    edge: Self.edge(
+                        of: slot.book, edges: year.input.edges, designs: year.input.designs),
                     fontStyle: fontStyle),
                 !Task.isCancelled
             else { return nil }
@@ -340,8 +341,8 @@ final class BookWallPreparation {
         let wall = BookWallPreparedWall(
             books: books, page: page, pageCount: year.pages.count, sources: year.input.sources,
             designs: year.input.designs, looks: year.input.looks, mates: year.input.mates,
-            edges: year.input.edges, fontStyle: fontStyle, drawn: drawn, drawsWith: drawsWith, layout: layout,
-            resources: resources, labels: labels, hint: hint)
+            edges: year.input.edges, fontStyle: fontStyle, drawn: drawn, drawsWith: drawsWith,
+            layout: layout, resources: resources, labels: labels, hint: hint)
         return DrawnPage(wall: wall, missing: missing)
     }
 
@@ -608,23 +609,23 @@ actor BookWallRasterizer {
     /// its own thickness.
     func render(
         slot: BookWallLayout.Slot, cover: CGImage?, source: BookWallLocalSpine.Style?,
-        design: SpineDesignV1?, edge paint: Edge = Edge(), fontStyle: AppFontStyle
+        design: SpineDesignV1?, edge picking: Edge = Edge(), fontStyle: AppFontStyle
     ) -> Images {
         var style =
             source ?? BookWallLocalSpine.style(for: slot.book, cover: cover, design: design)
-        style.edgeSource = paint.source
-        style.edgeStyle = paint.choice
-        let edge = cover.map(BookWallLocalSpine.edgeColors(of:)) ?? []
+        style.edgeSource = picking.source
+        style.edgeStyle = picking.choice
+        let foldColors = cover.map(BookWallLocalSpine.edgeColors(of:)) ?? []
         let board = cover.flatMap {
             BookWallCoverTexture.make(
-                image: $0, slot: slot, cloth: style.background, edgeColors: edge)
+                image: $0, slot: slot, cloth: style.background, edgeColors: foldColors)
         }
         let label = BookWallShelfLabel.make(
             "\(slot.book.title) · \(slot.book.author)", book: slot.book, style: fontStyle)
         let spine = BookWallSpineTexture.make(for: slot, style: style, fontStyle: fontStyle)
             .flatMap {
                 BookWallSpineTexture.filled(
-                    $0, book: slot.book, cloth: style.background, edgeColors: edge,
+                    $0, book: slot.book, cloth: style.background, edgeColors: foldColors,
                     edge: style.edgePaint(
                         book: slot.book, lettering: slot.lettering,
                         length: CGFloat(slot.spineWallWidth) * CGFloat(slot.pointsPerUnit)))

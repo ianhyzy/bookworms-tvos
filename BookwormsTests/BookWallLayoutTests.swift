@@ -1030,7 +1030,7 @@ final class BookWallLayoutTests: XCTestCase {
     private func wall(books: [Book], page: Int = 0, pageCount: Int = 1) -> BookWallPreparedWall {
         BookWallPreparedWall(
             books: books, page: page, pageCount: pageCount, sources: [:], designs: [:], looks: [:],
-            mates: [:], fontStyle: .serif, drawn: [:], drawsWith: [:],
+            mates: [:], edges: [:], fontStyle: .serif, drawn: [:], drawsWith: [:],
             layout: BookWallLayout(books: []), resources: nil, labels: [:], hint: nil)
     }
 
@@ -1066,7 +1066,7 @@ final class BookWallLayoutTests: XCTestCase {
         let books = (1...12).map { Book(id: $0, title: "Book \($0)", author: "Author", pages: 300) }
         return BookWallPreparedWall(
             books: books, page: 0, pageCount: 1, sources: [:], designs: [:], looks: [:],
-            mates: [:], fontStyle: .serif, drawn: [:], drawsWith: [:],
+            mates: [:], edges: [:], fontStyle: .serif, drawn: [:], drawsWith: [:],
             layout: BookWallLayout(books: books), resources: nil, labels: [:], hint: nil)
     }
 
