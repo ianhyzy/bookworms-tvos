@@ -435,6 +435,39 @@ final class SeriesDesignsTests: XCTestCase {
             synced.mates, without.mates, "Fields the glyph check doesn't read leave mates equal")
     }
 
+    /// A series' volumes paint the automatic edge style of the volume their look or design comes
+    /// from, as on the iPhone and Mac, while a reader's pick stays with one book's own design.
+    func testSeriesVolumesShareTheirSourcesAutomaticEdgeStyle() throws {
+        let books = [book(1, position: 1), book(2, position: 2), book(3, position: 3)]
+        let look = SeriesLookV1(
+            accountID: "account", seriesID: 7, group: "|mattdinniman", sourceBookID: 2,
+            origin: "ios-pcc-v2", createdAt: Date(timeIntervalSince1970: 1_000),
+            backgroundHex: "#102030", foregroundHex: "#F0E0D0", accentHex: "#C0A060",
+            typeface: "serif", weight: 600, uppercase: false)
+        let drawing = LibraryModel.seriesDrawing(of: books, looks: [look.key: look])
+        let source = SpineEdgeSource(bookID: 2, title: books[1].spineTitle)
+        XCTAssertEqual(drawing.edges[1], source)
+        XCTAssertEqual(drawing.edges[3], source)
+
+        let without = LibraryModel.seriesDrawing(
+            of: books, designs: [1: design(for: books[0])])
+        XCTAssertEqual(without.edges[3], SpineEdgeSource(bookID: 1, title: books[0].spineTitle))
+
+        // The pick on book 3's own design applies to book 3 alone.
+        var picked = design(for: books[2])
+        picked.provenance = "model:apple/pcc reader-style-halftone"
+        let designs = [3: picked]
+        XCTAssertEqual(
+            BookWallPreparation.edge(of: books[2], edges: drawing.edges, designs: designs).choice,
+            .halftone)
+        XCTAssertNil(
+            BookWallPreparation.edge(of: books[0], edges: drawing.edges, designs: designs).choice)
+        // A look made from that design doesn't pass the pick to the series.
+        let made = SeriesLookV1(
+            key: look.key, design: picked, createdAt: Date(timeIntervalSince1970: 2_000))
+        XCTAssertNil(SpineEdgeStyle.choice(in: made.provenance))
+    }
+
     /// The Apple TV names a design's model as the iPhone and Mac do, from the design alone.
     func testDesignsNameTheModelThatMadeThem() {
         func madeBy(_ provenance: String?, generator: String = "ios-pcc-v2") -> (

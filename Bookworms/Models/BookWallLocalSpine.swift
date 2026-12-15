@@ -13,9 +13,13 @@ enum BookWallLocalSpine {
         var designAccent: StyleColor? = nil
         /// Optional precomputed edge or ruled surface from a companion design or series look.
         var surface: SpineSurface? = nil
-        /// The reader's pick of how a cover edge paints (`SpineEdgeStyle.choice(in:)`), or `nil`
-        /// for the book's automatic style.
+        /// The reader's pick of how a cover edge paints (`SpineEdgeStyle.choice(in:)`) from the
+        /// book's own design, or `nil` for its automatic style. Book Wall sets it per book
+        /// (`BookWallRasterizer.render`), because a series look carries no pick.
         var edgeStyle: SpineEdgeStyle? = nil
+        /// The book whose automatic edge style paints (`SpineEdgeSource`), or `nil` for the book
+        /// itself.
+        var edgeSource: SpineEdgeSource? = nil
 
         /// The color of a five-star book's sprayed edges and of its headband's second stripe,
         /// as on the iPhone: the design's accent, else the lettering mixed 45 percent toward
@@ -38,7 +42,9 @@ enum BookWallLocalSpine {
         func edgePaint(book: Book, lettering: SpineLettering, length: CGFloat) -> SpineEdgePaint? {
             surface.flatMap {
                 SpineEdgePaint(
-                    surface: $0, bookID: book.id, title: book.spineTitle, choice: edgeStyle,
+                    surface: $0,
+                    source: edgeSource ?? SpineEdgeSource(bookID: book.id, title: book.spineTitle),
+                    choice: edgeStyle,
                     cloth: background.hex, ink: foreground.hex,
                     titleEnd: lettering.titleEnd(spineLength: length))
             }
@@ -142,8 +148,7 @@ enum BookWallLocalSpine {
             return Style(
                 background: background, foreground: foreground,
                 typography: typography(for: book, design: design),
-                designAccent: try? StyleColor(hex: design.accentHex), surface: design.surface,
-                edgeStyle: SpineEdgeStyle.choice(in: design.provenance))
+                designAccent: try? StyleColor(hex: design.accentHex), surface: design.surface)
         }
         let sampled = style(for: book, samples: cover.flatMap(sampleColors) ?? [])
         guard let design else { return sampled }

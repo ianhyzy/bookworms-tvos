@@ -76,6 +76,9 @@ final class LibraryModel {
     /// and author, which the check reads (`SeriesDesigns.lettering(of:uppercase:)`). Prepared
     /// with `seriesSources`.
     private(set) var seriesMates: [Int: [Book]] = [:]
+    /// The source volume whose automatic edge style each book that draws a shared design paints
+    /// (`SpineEdgeSource`), so a series' volumes match. Prepared with `seriesSources`.
+    private(set) var edgeSources: [Int: SpineEdgeSource] = [:]
     /// Who made the designs the library's books draw, for **Settings → Spines**. Prepared with
     /// `seriesSources`.
     private(set) var designMakers = SpineDesignMakers()
@@ -109,20 +112,30 @@ final class LibraryModel {
     /// Book Wall can check once, where spines are prepared, that the shared face letters all of
     /// them (`BookWallPreparation.drawnDesigns(of:designs:looks:sources:mates:)`). Each mate
     /// keeps only its ID, title, and author, so a sync that changes another field, such as a
-    /// current read's progress, leaves `mates` equal and doesn't rebuild the wall.
+    /// current read's progress, leaves `mates` equal and doesn't rebuild the wall. `edges` gives
+    /// the volume whose automatic edge style each of those books paints: its look's source book,
+    /// even outside the library, or its series source.
     nonisolated static func seriesDrawing(
         of books: [Book], designs: [Int: SpineDesignV1] = [:], links: [Int: SeriesLinkV1] = [:],
         looks: [SeriesLookKey: SeriesLookV1] = [:]
-    ) -> (sources: [Int: Book], looks: [Int: SpineDesignV1], mates: [Int: [Book]]) {
+    ) -> (
+        sources: [Int: Book], looks: [Int: SpineDesignV1], mates: [Int: [Book]],
+        edges: [Int: SpineEdgeSource]
+    ) {
         var drawn: [Int: SpineDesignV1] = [:]
         var ranked: [Int: Book] = [:]
         var looked: [SeriesLookKey: [Book]] = [:]
+        var edges: [Int: SpineEdgeSource] = [:]
+        let titles = Dictionary(
+            books.map { ($0.id, $0.spineTitle) }, uniquingKeysWith: { first, _ in first })
         for book in books {
             let link = links[book.id]
             if link?.ownLook == true { continue }
             if let key = SeriesDesigns.lookKey(of: book, link: link), let look = looks[key] {
                 if drawn[book.id] == nil { looked[key, default: []].append(book) }
                 drawn[book.id] = look.design(for: book)
+                edges[book.id] = SpineEdgeSource(
+                    bookID: look.sourceBookID, title: titles[look.sourceBookID] ?? "")
             } else if ranked[book.id] == nil {
                 ranked[book.id] = book
             }
@@ -139,13 +152,16 @@ final class LibraryModel {
             for book in members { mates[book.id] = members }
         }
         var drawers: [Int: [Book]] = [:]
-        for (id, source) in sources { drawers[source.id, default: []].append(ranked[id] ?? source) }
+        for (id, source) in sources {
+            drawers[source.id, default: []].append(ranked[id] ?? source)
+            edges[id] = SpineEdgeSource(bookID: source.id, title: source.spineTitle)
+        }
         for members in drawers.values {
             // Sorted, so an unchanged library prepares equal mates and never rebuilds the wall.
             let members = lettering(members.sorted { $0.id < $1.id })
             for book in members { mates[book.id] = members }
         }
-        return (sources, drawn, mates)
+        return (sources, drawn, mates, edges)
     }
 
     private func refreshSeriesSources() {
@@ -157,6 +173,7 @@ final class LibraryModel {
         if drawing.sources != seriesSources { seriesSources = drawing.sources }
         if drawing.looks != lookDesigns { lookDesigns = drawing.looks }
         if drawing.mates != seriesMates { seriesMates = drawing.mates }
+        if drawing.edges != edgeSources { edgeSources = drawing.edges }
         let makers = SpineDesignMakers(
             books: allBooks, designs: BookPresentation.showsCompanionSpines ? spineDesigns : [:],
             sources: drawing.sources, looks: drawing.looks)

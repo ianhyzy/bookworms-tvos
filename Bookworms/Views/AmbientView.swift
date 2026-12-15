@@ -313,7 +313,8 @@ struct AmbientView: View {
                             {
                                 SpineView(
                                     book: book, style: style, dimensions: dimensions,
-                                    lettering: lettering, isFocused: false)
+                                    lettering: lettering, isFocused: false,
+                                    edgeSource: library.edgeSources[book.id])
                             } else {
                                 CoverView(
                                     book: book, standsOnShelf: true,

@@ -398,7 +398,7 @@ final class SpineSurfaceTests: XCTestCase {
     private func softPaint(_ surface: SpineSurface) throws -> SpineEdgePaint {
         try XCTUnwrap(
             SpineEdgePaint(
-                surface: surface, bookID: 1, title: "", choice: .soft, cloth: "#202020",
+                surface: surface, source: SpineEdgeSource(bookID: 1, title: ""), choice: .soft, cloth: "#202020",
                 ink: "#FFFFFF", titleEnd: 0))
     }
 
@@ -408,7 +408,7 @@ final class SpineSurfaceTests: XCTestCase {
         XCTAssertEqual(SpineEdgeRenderer.bandRanges(columns: 34, seams: nil), [0..<34])
         XCTAssertNil(
             SpineEdgePaint(
-                surface: SpineSurface(style: "solidRuled"), bookID: 1, title: "", choice: nil,
+                surface: SpineSurface(style: "solidRuled"), source: SpineEdgeSource(bookID: 1, title: ""), choice: nil,
                 cloth: "#202020", ink: "#FFFFFF", titleEnd: 0))
 
         // 2x2 grid:

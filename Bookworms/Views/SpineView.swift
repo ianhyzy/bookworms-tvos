@@ -9,6 +9,9 @@ struct SpineView: View {
     /// shelf's pages were prepared. The view draws it as measured.
     let lettering: SpineLettering
     let isFocused: Bool
+    /// The book whose automatic edge style the cover edge paints (`SpineEdgeSource`), such as its
+    /// series' source volume, or `nil` for the book itself.
+    var edgeSource: SpineEdgeSource? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
@@ -117,7 +120,9 @@ struct SpineView: View {
     private func edgeImage(length: CGFloat, thickness: CGFloat) -> CGImage? {
         guard let surface = style.surface,
             let paint = SpineEdgePaint(
-                surface: surface, bookID: book.id, title: book.spineTitle, choice: nil,
+                surface: surface,
+                source: edgeSource ?? SpineEdgeSource(bookID: book.id, title: book.spineTitle),
+                choice: nil,
                 cloth: style.background.hex, ink: style.foreground.hex,
                 titleEnd: lettering.titleEnd(spineLength: length))
         else { return nil }
