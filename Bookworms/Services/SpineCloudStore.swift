@@ -29,7 +29,7 @@ struct SpineSurface: Codable, Hashable, Sendable {
 
     /// `"extendedEdge"`, `"bandedEdge"`, or `"solidRuled"`.
     let style: String
-    /// Row-major uppercase `#RRGGBB` cells (1...256, `count % columns == 0`); `nil` for
+    /// Row-major uppercase `#RRGGBB` cells (1...1024, `count % columns == 0`); `nil` for
     /// `"solidRuled"`.
     let grid: [String]?
     /// Grid column count along the spine from head to tail (`>= 1` when `grid != nil`).
@@ -94,7 +94,7 @@ struct SpineSurface: Codable, Hashable, Sendable {
                 && tailInk.contrast(with: background) >= Self.minimumContrast
         }
 
-        guard let grid, let columns, (1...256).contains(grid.count), columns >= 1,
+        guard let grid, let columns, (1...1024).contains(grid.count), columns >= 1,
             grid.count.isMultiple(of: columns)
         else { return false }
         let cells = grid.compactMap(StyleColor.init(strictHex:))
