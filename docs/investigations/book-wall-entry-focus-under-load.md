@@ -42,6 +42,7 @@ In the failing lane, Select took 2.2 seconds to return, and the test polled for 
 - **2026-12-07, build 20.** `testBackThroughDetailsOnAFilteredShelfKeepsTheWallDetails` timed out waiting for focus on **Back** in a release run.
 - **2026-12-10, build 22.** Four Book Wall navigation tests failed with the same 8-for-6 count in the release run; a rerun passed.
 - **2026-12-12, build 23.** `testBackFromDetailFilterReturnsToDetailsWithoutAnotherFlight` failed with the same count, at the same `openWall()` press, in the standard tvOS 27.2 lane. The iPhone and Mac app's `release.sh archive` ran for iOS and macOS during the plan.
+- **2026-12-15, pull request 104.** `testBackFromDetailFilterReturnsToDetailsWithoutAnotherFlight` timed out waiting for focus on `book-wall-8`, and `testClearingDetailFilterShowsWholeShelf` failed with the 8-for-6 count, in a `test-local.py --changed` run on tvOS 27.2. Two iPhone and Mac visual checks and another session's pre-merge runs shared the Mac. A rerun of `BookWallNavigationTests` alone on the same sources passed all 21 tests.
 
 ## Focus logging under load (2026-12-13)
 
