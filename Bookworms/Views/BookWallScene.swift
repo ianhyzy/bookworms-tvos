@@ -1748,7 +1748,7 @@ enum BookWallSpineTexture {
                 if let ruleColor = style.solidRuleColor {
                     let rules = SpineSurface.RuleLayout(
                         book: slot.book, length: length, thickness: thickness,
-                        lettering: slot.lettering)
+                        lettering: slot.lettering, separatorDot: style.separatorDot)
                     drawSolidRules(
                         rules, color: ruleColor, thickness: thickness, in: context.cgContext)
                 }

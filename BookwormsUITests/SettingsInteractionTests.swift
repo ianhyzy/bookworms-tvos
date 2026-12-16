@@ -91,7 +91,7 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     /// **Settings → Spines** names the model behind each cached companion design, with a count.
-    /// Down moves from its tab to the **Cover edges on spines** toggle and Up returns, and Left
+    /// Down moves from its tab to the **Solid cover spines** toggle and Up returns, and Left
     /// and Right move along the tabs, with one focus update each.
     func testSpinesNamesEachDesignsModelWithCountedFocus() {
         let app = XCUIApplication()
@@ -122,8 +122,8 @@ final class SettingsInteractionTests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
 
-        let coverEdges = app.descendants(matching: .any)["cover-edges-toggle"].firstMatch
-        RemoteNavigation.press(.down, in: app, expecting: coverEdges)
+        let solidSpines = app.descendants(matching: .any)["solid-spines-toggle"].firstMatch
+        RemoteNavigation.press(.down, in: app, expecting: solidSpines)
         RemoteNavigation.press(.up, in: app, expecting: spines)
         RemoteNavigation.press(.right, in: app, expecting: tabs.buttons["Sources"])
         RemoteNavigation.press(.left, in: app, expecting: spines)

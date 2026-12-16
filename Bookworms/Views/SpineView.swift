@@ -42,8 +42,11 @@ struct SpineView: View {
                     .padding(.horizontal, width * 0.1)
             }
             if let ruleColor = style.solidRuleColor {
+                // Only a style decoded from an older cache carries a surface here, with no design
+                // to hold a reader choice, so the book's default pick decides.
                 let rules = SpineSurface.RuleLayout(
-                    book: book, length: height, thickness: width, lettering: lettering)
+                    book: book, length: height, thickness: width, lettering: lettering,
+                    separatorDot: SeparatorDot.isPicked(seed: book.id))
                 solidRulesOverlay(rules, color: ruleColor, length: height, thickness: width)
                     .rotationEffect(.degrees(90))
                     .frame(width: width, height: height)

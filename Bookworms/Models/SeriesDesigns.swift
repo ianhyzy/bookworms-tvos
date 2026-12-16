@@ -291,25 +291,33 @@ extension SpineDesignV1 {
     /// keep.
     var hasReaderEdits: Bool { hasReaderColors || hasReaderFont }
 
-    /// The `provenance` tokens of the reader's cover-edge choice on the iPhone or Mac
-    /// (`SpineDesignV1.readerEdgeToken` in the iOS app): `reader-edge` draws a cover-edge
-    /// `surface`, and `reader-solid` draws the design's own cloth instead.
-    static let readerEdgeToken = "reader-edge"
-    static let readerSolidToken = "reader-solid"
-
-    /// The reader's cover-edge choice: `true` for the edge, `false` for solid cloth, or `nil`
-    /// when the reader hasn't chosen, so the **Cover edges on spines** setting decides, except
-    /// for a patchy edge (`SpineSurface.patchy`), which draws as cloth.
-    var coverEdgeChoice: Bool? {
+    /// The reader's `toggle` choice from the iPhone or Mac: `true` for on, `false` for off, or
+    /// `nil` when the reader hasn't chosen, so this app's default decides.
+    func choice(_ toggle: SpineToggle) -> Bool? {
         let tokens = provenance?.split(separator: " ") ?? []
-        if tokens.contains(where: { $0 == Self.readerEdgeToken }) { return true }
-        if tokens.contains(where: { $0 == Self.readerSolidToken }) { return false }
+        if tokens.contains(where: { $0 == toggle.tokens.on }) { return true }
+        if tokens.contains(where: { $0 == toggle.tokens.off }) { return false }
         return nil
     }
 
     /// The reader's pick of how the cover edge paints on the iPhone or Mac, or `nil` for the
     /// book's automatic style (`SpineEdgeStyle.choice(in:)`).
     var edgeStyleChoice: SpineEdgeStyle? { SpineEdgeStyle.choice(in: provenance) }
+
+    /// This design with the separator dot's default pick for `seed` recorded as its choice,
+    /// unless the reader chose: a series look's copy for one book, drawn but never saved, which
+    /// takes the look's source book as `seed` so every book in the series agrees, as on the
+    /// iPhone (`SpineDesignV1.pickingSeparatorDot(seed:)` in the iOS app).
+    func pickingSeparatorDot(seed: Int) -> SpineDesignV1 {
+        guard choice(.separatorDot) == nil else { return self }
+        var design = self
+        let token = SpineToggle.separatorDot.tokens
+        design.provenance = [
+            provenance, SeparatorDot.isPicked(seed: seed) ? token.on : token.off,
+        ]
+        .compactMap(\.self).joined(separator: " ")
+        return design
+    }
 
     /// This design as Book Wall draws it: a cover-edge `surface` (`extendedEdge` or
     /// `bandedEdge`) that the reader's choice, or without one `coverEdges` or a patchy edge,
@@ -319,7 +327,7 @@ extension SpineDesignV1 {
     /// readers that ignore `surface`.
     func drawn(coverEdges: Bool) -> SpineDesignV1 {
         guard let edge = surface, ["extendedEdge", "bandedEdge"].contains(edge.style),
-            !(coverEdgeChoice ?? (coverEdges && edge.patchy != true))
+            !(choice(.coverEdge) ?? (coverEdges && edge.patchy != true))
         else { return self }
         var design = self
         design.surface = SpineSurface(style: "solidRuled", headBoard: edge.headBoard)
@@ -445,5 +453,50 @@ struct SeriesEntry: Identifiable, Hashable, Sendable {
             }
         }
         return listings
+    }
+}
+
+/// A drawing detail the reader turns on or off for one book's spine on the iPhone or Mac,
+/// recorded in the design's `provenance` as one of two tokens, as the iOS app's `SpineToggle`
+/// records it.
+enum SpineToggle: CaseIterable, Sendable {
+    /// `reader-edge` draws a cover-edge `surface`, and `reader-solid` draws the design's own
+    /// cloth instead (`SpineDesignV1.drawn(coverEdges:)`).
+    case coverEdge
+    /// `reader-dot` draws the separator dot, and `reader-no-dot` leaves it out (`SeparatorDot`).
+    case separatorDot
+
+    /// The tokens that turn the detail on and off.
+    var tokens: (on: String, off: String) {
+        switch self {
+        case .coverEdge: ("reader-edge", "reader-solid")
+        case .separatorDot: ("reader-dot", "reader-no-dot")
+        }
+    }
+}
+
+/// The dot between a solid spine's title and author: an occasional detail on about one in five
+/// longer books, which the reader turns on or off per book on the iPhone or Mac. These rules
+/// match the iOS app's `SeparatorDot`, so each book draws the same on every device.
+enum SeparatorDot {
+    /// The fewest pages for which a plain ruled (`solidRuled`) spine offers the dot, which
+    /// `SpineSurface.RuleLayout` checks.
+    static let minimumPages = 400
+
+    /// Whether the dot draws by default for the design that `seed` names: the series source's
+    /// book ID, so a series agrees, or the book's own. About one ID in five, picked by a
+    /// SplitMix64 hash so that neighboring IDs don't fall into a pattern.
+    static func isPicked(seed: Int) -> Bool {
+        var z = UInt64(bitPattern: Int64(seed)) &+ 0x9E37_79B9_7F4A_7C15
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return (z ^ (z >> 31)) % 5 == 0
+    }
+
+    /// Whether `design` turns the dot on: the reader's choice, else the default pick for the
+    /// design's book, which is the series source's for a design a series shares. A series
+    /// look's copies carry the look's pick (`SpineDesignV1.pickingSeparatorDot(seed:)`).
+    static func isOn(in design: SpineDesignV1) -> Bool {
+        design.choice(.separatorDot) ?? isPicked(seed: design.bookID)
     }
 }

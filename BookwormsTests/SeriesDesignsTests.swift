@@ -417,6 +417,12 @@ final class SeriesDesignsTests: XCTestCase {
         XCTAssertEqual(first.generatorVersion, "ios-pcc-v2")
         XCTAssertEqual(drawing.looks[2]?.backgroundHex, "#102030")
         XCTAssertNil(drawing.looks[3], "A book that keeps its own look draws its design")
+        for id in [1, 2] {
+            XCTAssertEqual(
+                drawing.looks[id]?.choice(.separatorDot),
+                SeparatorDot.isPicked(seed: look.sourceBookID),
+                "Each copy carries the look's dot pick")
+        }
 
         XCTAssertEqual(drawing.mates[1]?.map(\.id), [1, 2], "The look's books share its face")
         XCTAssertNil(drawing.mates[3])

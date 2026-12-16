@@ -191,6 +191,40 @@ final class SpineSurfaceTests: XCTestCase {
         XCTAssertEqual(drawn[book.id]?.surface, surface)
     }
 
+    /// The separator dot follows the iPhone's rules: about one long solid book in five by a hash
+    /// of the design's book ID, the reader's choice first, and a series look's pick for its
+    /// copies.
+    func testSeparatorDotMatchesTheIPhoneRules() throws {
+        let picked = (1...10_000).count { SeparatorDot.isPicked(seed: $0) }
+        XCTAssertEqual(Double(picked) / 10_000, 0.2, accuracy: 0.02)
+        // The iOS app's `SeparatorDot` picks these IDs too, so both apps agree.
+        XCTAssertEqual(
+            (1...40).filter { SeparatorDot.isPicked(seed: $0) }, [1, 2, 13, 16, 18, 29, 30, 31, 35])
+
+        let ruled = SpineSurface(style: "solidRuled")
+
+        let book = sampleBook(id: 3)
+        var design = sampleDesign(for: book, surface: ruled)
+        XCTAssertFalse(SeparatorDot.isOn(in: design), "ID 3 isn't a default pick")
+        design.provenance = "model:apple/pcc reader-dot"
+        XCTAssertTrue(SeparatorDot.isOn(in: design))
+        XCTAssertTrue(BookWallLocalSpine.style(for: book, cover: nil, design: design).separatorDot)
+        let look = SeriesLookV1(
+            key: SeriesLookKey(seriesID: 3, group: "|marenhalstead"), design: design,
+            createdAt: design.generatedAt)
+        XCTAssertEqual(look.design(for: book).choice(.separatorDot), true)
+        design.provenance = "model:apple/pcc reader-no-dot"
+        XCTAssertFalse(SeparatorDot.isOn(in: design.pickingSeparatorDot(seed: 1)))
+
+        // Without a choice, a look's copies take the source book's pick.
+        design.provenance = "model:apple/pcc"
+        for seed in [1, 3] {
+            XCTAssertEqual(
+                SeparatorDot.isOn(in: design.pickingSeparatorDot(seed: seed)),
+                SeparatorDot.isPicked(seed: seed))
+        }
+    }
+
     /// The reader's cover-edge choice, else the setting or a patchy edge, turns a cover edge into
     /// ruled cloth that keeps the top-board tint, and a series look copied from the design keeps
     /// the choice.
@@ -202,12 +236,12 @@ final class SpineSurfaceTests: XCTestCase {
         let solid = SpineSurface(style: "solidRuled", headBoard: "#202020")
         var design = sampleDesign(for: book, surface: edge)
 
-        XCTAssertNil(design.coverEdgeChoice)
+        XCTAssertNil(design.choice(.coverEdge))
         XCTAssertEqual(design.drawn(coverEdges: true).surface, edge)
         XCTAssertEqual(design.drawn(coverEdges: false).surface, solid)
 
         design.provenance = "model:apple/pcc reader-solid"
-        XCTAssertEqual(design.coverEdgeChoice, false)
+        XCTAssertEqual(design.choice(.coverEdge), false)
         XCTAssertEqual(design.drawn(coverEdges: true).surface, solid)
         XCTAssertNil(
             BookWallLocalSpine.style(for: book, cover: nil, design: design.drawn(coverEdges: true))
@@ -218,7 +252,7 @@ final class SpineSurfaceTests: XCTestCase {
         let look = SeriesLookV1(
             key: SeriesLookKey(seriesID: 3, group: "|marenhalstead"), design: design,
             createdAt: design.generatedAt)
-        XCTAssertEqual(look.design(for: book).coverEdgeChoice, true)
+        XCTAssertEqual(look.design(for: book).choice(.coverEdge), true)
 
         // A long backup model token is shortened so the reader's choice fits in 80 characters.
         design.provenance = "model:custom/" + String(repeating: "m", count: 67) + " reader-solid"
@@ -226,7 +260,7 @@ final class SpineSurfaceTests: XCTestCase {
             key: SeriesLookKey(seriesID: 3, group: "|marenhalstead"), design: design,
             createdAt: design.generatedAt)
         XCTAssertTrue(SpineDesignV1.isShortLine(longLook.provenance))
-        XCTAssertEqual(longLook.design(for: book).coverEdgeChoice, false)
+        XCTAssertEqual(longLook.design(for: book).choice(.coverEdge), false)
 
         let ruled = sampleDesign(for: book, surface: solid)
         XCTAssertEqual(ruled.drawn(coverEdges: false), ruled)
@@ -609,8 +643,11 @@ final class SpineSurfaceTests: XCTestCase {
 
         // 1. Thin/medium book with format icon: head & tail rules appear, tail rule clears icon,
         //    and center dot appears when title-to-author gap is open.
+        // ID 1 is among the default picks (`SeparatorDot.isPicked(seed:)`), and the book is
+        // long enough to offer the dot.
         let thinBook = sampleBook(
-            id: 1, title: "Rime", author: "Sera Vale", pages: 320, format: "Ebook")
+            id: 1, title: "Rime", author: "Sera Vale", pages: SeparatorDot.minimumPages,
+            format: "Ebook")
         let design = sampleDesign(
             for: thinBook, backgroundHex: "#1B2A41", foregroundHex: "#F6F4EE",
             accentHex: "#D4AF37", surface: surface)
@@ -620,11 +657,27 @@ final class SpineSurfaceTests: XCTestCase {
         let length = CGFloat(wallSlot.spineWallWidth * wallSlot.pointsPerUnit)
         let thickness = CGFloat(wallSlot.spineWallHeight * wallSlot.pointsPerUnit)
         let rules = SpineSurface.RuleLayout(
-            book: thinBook, length: length, thickness: thickness, lettering: wallSlot.lettering)
+            book: thinBook, length: length, thickness: thickness, lettering: wallSlot.lettering,
+            separatorDot: true)
 
         let headX = try XCTUnwrap(rules.headRuleX)
         let tailX = try XCTUnwrap(rules.tailRuleX)
         let dotX = try XCTUnwrap(rules.dotCenterX)
+        // The dot needs the design to turn it on and a book long enough to offer it.
+        XCTAssertNil(
+            SpineSurface.RuleLayout(
+                book: thinBook, length: length, thickness: thickness,
+                lettering: wallSlot.lettering, separatorDot: false
+            )
+            .dotCenterX)
+        var shortBook = thinBook
+        shortBook.pages = SeparatorDot.minimumPages - 1
+        XCTAssertNil(
+            SpineSurface.RuleLayout(
+                book: shortBook, length: length, thickness: thickness,
+                lettering: wallSlot.lettering, separatorDot: true
+            )
+            .dotCenterX)
 
         // Tail rule sits cleanly on the outer edge clear of the format icon.
         let iconMargin = SpineTextMetrics.formatIconMargin(
@@ -639,7 +692,8 @@ final class SpineSurfaceTests: XCTestCase {
             for: thinBook, typography: wallStyle.typography, length: 10, thickness: 0.8,
             pointsPerUnit: 100)
         let extremeRules = SpineSurface.RuleLayout(
-            book: thinBook, length: 1000, thickness: 80, lettering: extremeLettering)
+            book: thinBook, length: 1000, thickness: 80, lettering: extremeLettering,
+            separatorDot: true)
         let extremeTailX = try XCTUnwrap(extremeRules.tailRuleX)
         let extremeIconEdge =
             1000 - SpineTextMetrics.formatIconMargin(for: thinBook, length: 1000, thickness: 80)
@@ -678,7 +732,7 @@ final class SpineSurfaceTests: XCTestCase {
             for: thinBook, style: shelfStyle, dimensions: shelfDims)
         let shelfRules = SpineSurface.RuleLayout(
             book: thinBook, length: shelfDims.height, thickness: shelfDims.width,
-            lettering: shelfLettering)
+            lettering: shelfLettering, separatorDot: true)
         let shelfRenderer = ImageRenderer(
             content: SpineView(
                 book: thinBook, style: shelfStyle, dimensions: shelfDims, lettering: shelfLettering,
@@ -720,7 +774,7 @@ final class SpineSurfaceTests: XCTestCase {
         let thickThickness = CGFloat(thickSlot.spineWallHeight * thickSlot.pointsPerUnit)
         let stampedRules = SpineSurface.RuleLayout(
             book: thickBook, length: thickLength, thickness: thickThickness,
-            lettering: thickSlot.lettering)
+            lettering: thickSlot.lettering, separatorDot: true)
         XCTAssertNil(stampedRules.headRuleX, "stamped books keep blind-stamped bands, no head rule")
         XCTAssertNil(stampedRules.tailRuleX, "stamped books keep blind-stamped bands, no tail rule")
 
@@ -746,14 +800,14 @@ final class SpineSurfaceTests: XCTestCase {
         //    BookWallSpineTexture!
         let tightBook = sampleBook(
             id: 3, title: "The Long Glass Archive of Northern Keeps",
-            author: "Vespera Quill-Vandenberg", pages: 320, format: "Ebook")
+            author: "Vespera Quill-Vandenberg", pages: SeparatorDot.minimumPages, format: "Ebook")
         let tightSlot = slot(
             for: tightBook, typography: wallStyle.typography, length: 3.3, thickness: 0.55)
         let tightLength = CGFloat(tightSlot.spineWallWidth * tightSlot.pointsPerUnit)
         let tightThickness = CGFloat(tightSlot.spineWallHeight * tightSlot.pointsPerUnit)
         let tightRules = SpineSurface.RuleLayout(
             book: tightBook, length: tightLength, thickness: tightThickness,
-            lettering: tightSlot.lettering)
+            lettering: tightSlot.lettering, separatorDot: true)
         XCTAssertNil(tightRules.dotCenterX, "center dot must be omitted when gap is tight")
 
         let tightPixels = try PixelBuffer(
