@@ -202,12 +202,6 @@ final class SpineSurfaceTests: XCTestCase {
             (1...40).filter { SeparatorDot.isPicked(seed: $0) }, [1, 2, 13, 16, 18, 29, 30, 31, 35])
 
         let ruled = SpineSurface(style: "solidRuled")
-        XCTAssertTrue(SeparatorDot.isOffered(surface: ruled, pages: 400))
-        XCTAssertFalse(SeparatorDot.isOffered(surface: ruled, pages: 399))
-        XCTAssertFalse(
-            SeparatorDot.isOffered(
-                surface: SpineSurface(style: "extendedEdge", grid: ["#101010"], columns: 1),
-                pages: 900))
 
         let book = sampleBook(id: 3)
         var design = sampleDesign(for: book, surface: ruled)

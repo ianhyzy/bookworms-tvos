@@ -409,9 +409,9 @@ extension SeriesLookV1 {
     /// A look for `key` copied from `design`, a group member's saved design, with the design's
     /// tier tokens and the reader's choices (`SpineToggle`) as its `provenance`, which stays
     /// within 80 characters by shortening the model token, as the iPhone's look does. A design
-    /// the reader recolored or set in another font (`hasReaderEdits`) gives the look the reader's colors
-    /// and font, so the look counts as edited at `createdAt`, as the iPhone's look does, and no
-    /// upgrade replaces them.
+    /// the reader recolored or set in another font (`hasReaderEdits`) gives the look the reader's
+    /// colors and font, so the look counts as edited at `createdAt`, as the iPhone's look does,
+    /// and no upgrade replaces them.
     init(key: SeriesLookKey, design: SpineDesignV1, createdAt: Date) {
         let awaitsFont = design.provenance?.split(separator: " ").contains("font:system") == true
         let choices = SpineToggle.allCases.compactMap { toggle in

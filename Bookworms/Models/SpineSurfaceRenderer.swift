@@ -68,7 +68,7 @@ extension SpineSurface {
         let dotDiameter: CGFloat
 
         /// `separatorDot` says whether the spine's design turns the dot on; the dot still needs
-        /// a book that offers it (`SeparatorDot.isOffered(surface:pages:)`) and room.
+        /// at least `SeparatorDot.minimumPages` and room.
         init(
             book: Book, length: CGFloat, thickness: CGFloat, lettering: SpineLettering,
             separatorDot: Bool

@@ -479,15 +479,9 @@ enum SpineToggle: CaseIterable, Sendable {
 /// longer books, which the reader turns on or off per book on the iPhone or Mac. These rules
 /// match the iOS app's `SeparatorDot`, so each book draws the same on every device.
 enum SeparatorDot {
-    /// The fewest pages for which a spine offers the dot.
+    /// The fewest pages for which a plain ruled (`solidRuled`) spine offers the dot, which
+    /// `SpineSurface.RuleLayout` checks.
     static let minimumPages = 400
-
-    /// Whether a spine drawn on `surface` for a book of `pages` offers the dot: plain ruled cloth
-    /// (`solidRuled`) on a book of at least `minimumPages`. A spine still leaves the dot out
-    /// where its lettering leaves no room (`SpineSurface.RuleLayout`).
-    static func isOffered(surface: SpineSurface?, pages: Int?) -> Bool {
-        surface?.isSolidRuled == true && (pages ?? 0) >= minimumPages
-    }
 
     /// Whether the dot draws by default for the design that `seed` names: the series source's
     /// book ID, so a series agrees, or the book's own. About one ID in five, picked by a
