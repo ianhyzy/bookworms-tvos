@@ -24,6 +24,8 @@ struct BookWallPreparedWall {
     let looks: [Int: SpineDesignV1]
     /// The books sharing each wall book's design (`LibraryModel.seriesMates`), keyed by book ID.
     let mates: [Int: [Book]]
+    /// The volume whose automatic edge style each wall book paints (`LibraryModel.edgeSources`).
+    let edges: [Int: SpineEdgeSource]
     /// The app font style the shelf labels, the hint, and the spines' format icons use.
     let fontStyle: AppFontStyle
     /// The design each spine was drawn from, by book ID, for wall books and their series
@@ -72,6 +74,7 @@ final class BookWallPreparation {
         let designs: [Int: SpineDesignV1]
         let looks: [Int: SpineDesignV1]
         let mates: [Int: [Book]]
+        let edges: [Int: SpineEdgeSource]
         let fontStyle: AppFontStyle
     }
 
@@ -130,12 +133,12 @@ final class BookWallPreparation {
     func prepare(
         _ books: [Book], sources: [Int: Book], designs: [Int: SpineDesignV1] = [:],
         looks: [Int: SpineDesignV1] = [:], mates: [Int: [Book]] = [:],
-        fontStyle: AppFontStyle = .serif, page: Int = 0
+        edges: [Int: SpineEdgeSource] = [:], fontStyle: AppFontStyle = .serif, page: Int = 0
     ) async {
         failure = nil
         let input = Input(
             books: books, sources: sources, designs: designs, looks: looks, mates: mates,
-            fontStyle: fontStyle)
+            edges: edges, fontStyle: fontStyle)
         if year?.input == input, let year,
             let index = drawnPages.firstIndex(where: {
                 $0.wall.page == Self.clamped(page, count: year.pages.count)
@@ -315,7 +318,10 @@ final class BookWallPreparation {
             guard
                 let made = await rasterizer.prepare(
                     slot: slot, in: layout, cover: cover, source: source,
-                    design: drawn[slot.book.id], fontStyle: fontStyle),
+                    design: drawn[slot.book.id],
+                    edge: Self.edge(
+                        of: slot.book, edges: year.input.edges, designs: year.input.designs),
+                    fontStyle: fontStyle),
                 !Task.isCancelled
             else { return nil }
             parts.append(made.book)
@@ -335,8 +341,8 @@ final class BookWallPreparation {
         let wall = BookWallPreparedWall(
             books: books, page: page, pageCount: year.pages.count, sources: year.input.sources,
             designs: year.input.designs, looks: year.input.looks, mates: year.input.mates,
-            fontStyle: fontStyle, drawn: drawn, drawsWith: drawsWith, layout: layout,
-            resources: resources, labels: labels, hint: hint)
+            edges: year.input.edges, fontStyle: fontStyle, drawn: drawn, drawsWith: drawsWith,
+            layout: layout, resources: resources, labels: labels, hint: hint)
         return DrawnPage(wall: wall, missing: missing)
     }
 
@@ -381,6 +387,7 @@ final class BookWallPreparation {
             guard
                 let artwork = await rasterizer.artwork(
                     slot: slot, cover: cover, source: source, design: wall.drawn[slot.book.id],
+                    edge: Self.edge(of: slot.book, edges: wall.edges, designs: wall.designs),
                     fontStyle: fontStyle),
                 !Task.isCancelled, prepared?.id == wall.id
             else { continue }
@@ -395,6 +402,15 @@ final class BookWallPreparation {
 }
 
 extension BookWallPreparation {
+    /// How `book`'s cover edge picks its style: the volume whose automatic style it paints, from
+    /// `edges`, and the reader's pick on its own design in `designs`, never its series look's or
+    /// source's, as on the iPhone and Mac.
+    nonisolated static func edge(
+        of book: Book, edges: [Int: SpineEdgeSource], designs: [Int: SpineDesignV1]
+    ) -> BookWallRasterizer.Edge {
+        BookWallRasterizer.Edge(source: edges[book.id], choice: designs[book.id]?.edgeStyleChoice)
+    }
+
     /// The design each of `books` and their series sources draws, by book ID: its series look
     /// from `looks`, else its companion design from `designs`. A book with a series source in
     /// `sources` draws the source's entry.
@@ -580,28 +596,39 @@ actor BookWallRasterizer {
         BookWallLocalSpine.style(for: book, cover: cover, design: design)
     }
 
+    /// How a book's cover edge picks its style (`BookWallPreparation.edge(of:edges:designs:)`).
+    struct Edge: Sendable {
+        var source: SpineEdgeSource?
+        var choice: SpineEdgeStyle?
+    }
+
     /// Draws `slot`'s spine, board, and shelf label in `source`, the series source's style,
-    /// when the book has one, else in its companion `design` or its cover's colors. A book drawn
-    /// in another book's style keeps its own cover on its board and its own cover's fold onto
-    /// the spine and board; its bands follow its own thickness.
+    /// when the book has one, else in its companion `design` or its cover's colors, with its
+    /// cover edge painted as `edge` picks. A book drawn in another book's style keeps its own
+    /// cover on its board and its own cover's fold onto the spine and board; its bands follow
+    /// its own thickness.
     func render(
         slot: BookWallLayout.Slot, cover: CGImage?, source: BookWallLocalSpine.Style?,
-        design: SpineDesignV1?, fontStyle: AppFontStyle
+        design: SpineDesignV1?, edge picking: Edge = Edge(), fontStyle: AppFontStyle
     ) -> Images {
-        let style =
+        var style =
             source ?? BookWallLocalSpine.style(for: slot.book, cover: cover, design: design)
-        let edge = cover.map(BookWallLocalSpine.edgeColors(of:)) ?? []
+        style.edgeSource = picking.source
+        style.edgeStyle = picking.choice
+        let foldColors = cover.map(BookWallLocalSpine.edgeColors(of:)) ?? []
         let board = cover.flatMap {
             BookWallCoverTexture.make(
-                image: $0, slot: slot, cloth: style.background, edgeColors: edge)
+                image: $0, slot: slot, cloth: style.background, edgeColors: foldColors)
         }
         let label = BookWallShelfLabel.make(
             "\(slot.book.title) · \(slot.book.author)", book: slot.book, style: fontStyle)
         let spine = BookWallSpineTexture.make(for: slot, style: style, fontStyle: fontStyle)
             .flatMap {
                 BookWallSpineTexture.filled(
-                    $0, book: slot.book, cloth: style.background, edgeColors: edge,
-                    surface: style.surface)
+                    $0, book: slot.book, cloth: style.background, edgeColors: foldColors,
+                    edge: style.edgePaint(
+                        book: slot.book, lettering: slot.lettering,
+                        length: CGFloat(slot.spineWallWidth) * CGFloat(slot.pointsPerUnit)))
             }
         return Images(
             style: style, spine: spine, spineMips: spine.flatMap(BookWallSpineTexture.Mips.init),
@@ -612,11 +639,12 @@ actor BookWallRasterizer {
     /// `nil` when a texture can't be made.
     func artwork(
         slot: BookWallLayout.Slot, cover: CGImage?, source: BookWallLocalSpine.Style?,
-        design: SpineDesignV1?, fontStyle: AppFontStyle
+        design: SpineDesignV1?, edge: Edge = Edge(), fontStyle: AppFontStyle
     ) -> BookMetalPage.Artwork? {
         Self.artwork(
             of: render(
-                slot: slot, cover: cover, source: source, design: design, fontStyle: fontStyle),
+                slot: slot, cover: cover, source: source, design: design, edge: edge,
+                fontStyle: fontStyle),
             for: slot)
     }
 
@@ -633,10 +661,12 @@ actor BookWallRasterizer {
     /// label. Returns `nil` when the spine or label can't be drawn or a texture can't be made.
     func prepare(
         slot: BookWallLayout.Slot, in layout: BookWallLayout, cover: CGImage?,
-        source: BookWallLocalSpine.Style?, design: SpineDesignV1?, fontStyle: AppFontStyle
+        source: BookWallLocalSpine.Style?, design: SpineDesignV1?, edge: Edge = Edge(),
+        fontStyle: AppFontStyle
     ) -> (book: BookMetalPage.Book, label: BookWallShelfLabel.Prepared)? {
         let images = render(
-            slot: slot, cover: cover, source: source, design: design, fontStyle: fontStyle)
+            slot: slot, cover: cover, source: source, design: design, edge: edge,
+            fontStyle: fontStyle)
         guard let artwork = Self.artwork(of: images, for: slot),
             let label = images.label.flatMap(BookWallShelfLabel.Prepared.init)
         else { return nil }

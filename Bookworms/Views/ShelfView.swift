@@ -100,18 +100,20 @@ struct ShelfView: View {
         var designs: [Int: SpineDesignV1] = [:]
         var looks: [Int: SpineDesignV1] = [:]
         var mates: [Int: [Book]] = [:]
+        var edges: [Int: SpineEdgeSource] = [:]
         if BookPresentation.showsCompanionSpines {
             for book in books + sources.values {
                 designs[book.id] = library.spineDesigns[book.id]?.drawn(coverEdges: coverEdges)
                 looks[book.id] = library.lookDesigns[book.id]?.drawn(coverEdges: coverEdges)
                 mates[book.id] = library.seriesMates[book.id]
+                edges[book.id] = library.edgeSources[book.id]
             }
         }
         return BookWallData(
             loaded: library.hasLoadedLibrarySnapshot && library.hasReadCompanionRecords,
             enabled: sidebarViews.contains(.bookWall),
             books: books, sources: sources, designs: designs, looks: looks, mates: mates,
-            fontStyle: fontStyle)
+            edges: edges, fontStyle: fontStyle)
     }
     /// The wall's data waits while the reader is on a wall with books, so a sync starts no drawing
     /// under them. It prepares once they leave. A wall without books has nothing to interrupt, so
@@ -465,7 +467,8 @@ struct ShelfView: View {
                 #endif
                 await bookWallPreparation.prepare(
                     data.books, sources: data.sources, designs: data.designs, looks: data.looks,
-                    mates: data.mates, fontStyle: data.fontStyle, page: key.page)
+                    mates: data.mates, edges: data.edges, fontStyle: data.fontStyle,
+                    page: key.page)
             }
             // Books that follow a discarded or emptied wall are a wall's first books, which drop.
             .onChange(of: hasWallBooks) { if !hasWallBooks { bookWallScene.shownWall = nil } }
@@ -653,6 +656,7 @@ struct ShelfView: View {
         let designs: [Int: SpineDesignV1]
         let looks: [Int: SpineDesignV1]
         let mates: [Int: [Book]]
+        let edges: [Int: SpineEdgeSource]
         let fontStyle: AppFontStyle
     }
 
@@ -2134,7 +2138,7 @@ struct ShelfRow: View {
             if let style = presentationStyles[book.id], let lettering {
                 SpineView(
                     book: book, style: style, dimensions: dimensions, lettering: lettering,
-                    isFocused: focusedBook == book.id)
+                    isFocused: focusedBook == book.id, edgeSource: library.edgeSources[book.id])
             } else {
                 CoverView(
                     book: book, standsOnShelf: true,

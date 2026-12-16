@@ -29,7 +29,7 @@ struct SpineSurface: Codable, Hashable, Sendable {
 
     /// `"extendedEdge"`, `"bandedEdge"`, or `"solidRuled"`.
     let style: String
-    /// Row-major uppercase `#RRGGBB` cells (1...256, `count % columns == 0`); `nil` for
+    /// Row-major uppercase `#RRGGBB` cells (1...1024, `count % columns == 0`); `nil` for
     /// `"solidRuled"`.
     let grid: [String]?
     /// Grid column count along the spine from head to tail (`>= 1` when `grid != nil`).
@@ -94,7 +94,7 @@ struct SpineSurface: Codable, Hashable, Sendable {
                 && tailInk.contrast(with: background) >= Self.minimumContrast
         }
 
-        guard let grid, let columns, (1...256).contains(grid.count), columns >= 1,
+        guard let grid, let columns, (1...1024).contains(grid.count), columns >= 1,
             grid.count.isMultiple(of: columns)
         else { return false }
         let cells = grid.compactMap(StyleColor.init(strictHex:))
@@ -409,13 +409,15 @@ extension SeriesLookV1 {
     /// A look for `key` copied from `design`, a group member's saved design, with the design's
     /// tier tokens and the reader's cover-edge choice as its `provenance`, which stays within 80
     /// characters by shortening the model token, as the iPhone's look does. A design the reader
-    /// recolored or set in another font (`hasReaderEdits`) gives the look the reader's colors and font, so the look counts as
-    /// edited at `createdAt`, as the iPhone's look does, and no upgrade replaces them.
+    /// recolored or set in another font (`hasReaderEdits`) gives the look the reader's colors
+    /// and font, so the look counts as edited at `createdAt`, as the iPhone's look does, and no
+    /// upgrade replaces them.
     init(key: SeriesLookKey, design: SpineDesignV1, createdAt: Date) {
         let awaitsFont = design.provenance?.split(separator: " ").contains("font:system") == true
         let coverEdge = design.coverEdgeChoice.map {
             $0 ? SpineDesignV1.readerEdgeToken : SpineDesignV1.readerSolidToken
         }
+        // No edge style: the reader's pick stays with each book's own design.
         let kept = [awaitsFont ? "font:system" : nil, coverEdge].compactMap(\.self)
         let room = 80 - kept.reduce(0) { $0 + $1.count + 1 }
         let tokens = (design.modelToken.map { [String($0.prefix(room))] } ?? []) + kept

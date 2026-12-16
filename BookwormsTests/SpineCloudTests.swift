@@ -956,13 +956,13 @@ final class SpineCloudTests: XCTestCase {
         XCTAssertFalse(
             valid(
                 with: SpineSurface(
-                    style: "extendedEdge", grid: [String](repeating: "#123456", count: 257),
-                    columns: 257)))
+                    style: "extendedEdge", grid: [String](repeating: "#123456", count: 1025),
+                    columns: 1025)))
         XCTAssertTrue(
             valid(
                 with: SpineSurface(
-                    style: "extendedEdge", grid: [String](repeating: "#123456", count: 256),
-                    columns: 64)))
+                    style: "extendedEdge", grid: [String](repeating: "#123456", count: 1024),
+                    columns: 128)))
         XCTAssertFalse(
             valid(with: SpineSurface(style: "extendedEdge", grid: ["#123456"], columns: nil)))
         XCTAssertFalse(

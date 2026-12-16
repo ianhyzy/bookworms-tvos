@@ -392,20 +392,25 @@ final class SpineSurfaceTests: XCTestCase {
         }
     }
 
-    // MARK: - ExtendedEdge & BandedEdge rendering (slices, Book Wall, and SpineView)
+    // MARK: - ExtendedEdge & BandedEdge rendering (Book Wall and SpineView)
+
+    /// The Soft paint of `surface` with white lettering on dark cloth.
+    private func softPaint(_ surface: SpineSurface) throws -> SpineEdgePaint {
+        try XCTUnwrap(
+            SpineEdgePaint(
+                surface: surface, source: SpineEdgeSource(bookID: 1, title: ""), choice: .soft,
+                cloth: "#202020", ink: "#FFFFFF", titleEnd: 0))
+    }
 
     @MainActor
-    func testExtendedEdgeSlicesOrientationAndFoldSuppression() throws {
-        // 34x3 realistic grid produces a single 34x3 slice spanning 0...1.
-        let fullGrid = SpineSurface(
-            style: "extendedEdge", grid: Array(repeating: "#224466", count: 34 * 3), columns: 34)
-        let fullSlices = try XCTUnwrap(SpineSurfaceRenderer.makeSlices(surface: fullGrid))
-        XCTAssertEqual(fullSlices.count, 1)
-        XCTAssertEqual(fullSlices[0].image.width, 34)
-        XCTAssertEqual(fullSlices[0].image.height, 3)
-        XCTAssertEqual(fullSlices[0].start, 0)
-        XCTAssertEqual(fullSlices[0].end, 1)
-        XCTAssertNil(SpineSurfaceRenderer.makeSlices(surface: SpineSurface(style: "solidRuled")))
+    func testExtendedEdgeOrientationAndFoldSuppression() throws {
+        // A grid without seams is one band; a solid surface has no grid to paint.
+        XCTAssertEqual(SpineEdgeRenderer.bandRanges(columns: 34, seams: nil), [0..<34])
+        XCTAssertNil(
+            SpineEdgePaint(
+                surface: SpineSurface(style: "solidRuled"),
+                source: SpineEdgeSource(bookID: 1, title: ""), choice: nil,
+                cloth: "#202020", ink: "#FFFFFF", titleEnd: 0))
 
         // 2x2 grid:
         // row 0 (cover hinge edge): col 0 (head) = #FF0000, col 1 (tail) = #00FF00
@@ -413,29 +418,29 @@ final class SpineSurfaceTests: XCTestCase {
         let surface = SpineSurface(
             style: "extendedEdge", grid: ["#FF0000", "#00FF00", "#0000FF", "#FFFF00"], columns: 2)
         let rendered = try XCTUnwrap(
-            SpineSurfaceRenderer.makeImage(surface: surface, width: 200, height: 60))
+            SpineEdgeRenderer.image(try softPaint(surface), width: 200, height: 60))
         XCTAssertEqual(rendered.width, 200)
         XCTAssertEqual(rendered.height, 60)
 
+        // The B-spline softens each corner toward its neighbors, so each corner's own color
+        // leads.
         let renderedPixels = try PixelBuffer(rendered)
         let headHinge = renderedPixels.pixel(x: 5, y: 2)
         let tailHinge = renderedPixels.pixel(x: 194, y: 2)
         let headBack = renderedPixels.pixel(x: 5, y: 57)
         let tailBack = renderedPixels.pixel(x: 194, y: 57)
-        XCTAssertGreaterThan(headHinge.r, 220)
-        XCTAssertLessThan(headHinge.b, 30)
-        XCTAssertGreaterThan(tailHinge.g, 220)
-        XCTAssertLessThan(tailHinge.r, 30)
-        XCTAssertGreaterThan(headBack.b, 220)
-        XCTAssertLessThan(headBack.r, 30)
-        XCTAssertGreaterThan(tailBack.r, 220)
-        XCTAssertGreaterThan(tailBack.g, 220)
-        XCTAssertLessThan(tailBack.b, 30)
+        XCTAssertGreaterThan(headHinge.r, headHinge.g + 80)
+        XCTAssertGreaterThan(headHinge.r, headHinge.b + 80)
+        XCTAssertGreaterThan(tailHinge.g, tailHinge.r + 80)
+        XCTAssertGreaterThan(headBack.b, headBack.r + 40)
+        XCTAssertGreaterThan(tailBack.g, tailBack.b + 80)
+        XCTAssertGreaterThan(tailBack.r, tailBack.b + 80)
 
         // Shelf SpineView rotates flat slices 90 degrees clockwise:
         // head (col 0) -> top, tail (col 1) -> bottom,
         // cover hinge edge (row 0) -> right/trailing, back edge (row 1) -> left/leading.
-        let book = sampleBook(title: "", author: "", format: nil)
+        // Book 3 paints Soft automatically (`SpineEdgeStyleTests`), so no effect hides a corner.
+        let book = sampleBook(id: 3, title: "", author: "", format: nil)
         let style = SpineStyle(
             background: try StyleColor(hex: "#202020"),
             foreground: try StyleColor(hex: "#FFFFFF"),
@@ -452,11 +457,10 @@ final class SpineSurfaceTests: XCTestCase {
         // Top-right = head-hinge (#FF0000); bottom-left = tail-back (#FFFF00).
         let shelfTopRight = shelfPixels.pixel(x: 54, y: 8)
         let shelfBottomLeft = shelfPixels.pixel(x: 6, y: 192)
-        XCTAssertGreaterThan(shelfTopRight.r, 180)
-        XCTAssertLessThan(shelfTopRight.b, 40)
-        XCTAssertGreaterThan(shelfBottomLeft.r, 180)
-        XCTAssertGreaterThan(shelfBottomLeft.g, 180)
-        XCTAssertLessThan(shelfBottomLeft.b, 40)
+        XCTAssertGreaterThan(shelfTopRight.r, shelfTopRight.g + 60)
+        XCTAssertGreaterThan(shelfTopRight.r, shelfTopRight.b + 60)
+        XCTAssertGreaterThan(shelfBottomLeft.r, shelfBottomLeft.b + 60)
+        XCTAssertGreaterThan(shelfBottomLeft.g, shelfBottomLeft.b + 60)
 
         // BookWallSpineTexture.filled suppresses drawFold on extendedEdge: a solid dark surface
         // must not receive bright green edgeColors along the top joint edge.
@@ -469,16 +473,16 @@ final class SpineSurfaceTests: XCTestCase {
             try XCTUnwrap(
                 BookWallSpineTexture.filled(
                     emptyLettering, book: book, cloth: try StyleColor(hex: "#101010"),
-                    edgeColors: brightGreen, surface: solidDarkSurface)))
+                    edgeColors: brightGreen, edge: try softPaint(solidDarkSurface))))
         let topPixelEdge = filledEdge.pixel(x: 120, y: 0)
         XCTAssertLessThan(topPixelEdge.g, 35, "extendedEdge must suppress cover fold")
 
-        // Contrast with surface == nil, which keeps drawFold along the top edge.
+        // Contrast with no edge, which keeps drawFold along the top edge.
         let filledFlat = try PixelBuffer(
             try XCTUnwrap(
                 BookWallSpineTexture.filled(
                     emptyLettering, book: book, cloth: try StyleColor(hex: "#101010"),
-                    edgeColors: brightGreen, surface: nil)))
+                    edgeColors: brightGreen, edge: nil)))
         let topPixelFlat = filledFlat.pixel(x: 120, y: 0)
         XCTAssertGreaterThan(topPixelFlat.g, 90, "flat spine keeps cover fold")
     }
@@ -490,19 +494,13 @@ final class SpineSurfaceTests: XCTestCase {
             style: "bandedEdge", grid: ["#CC0000", "#0000CC", "#0000CC", "#0000CC"], columns: 4,
             seams: [0.25], authorInk: "#00FF66", titleLead: 0.26)
 
-        // Slice helper splits into 2 tiny slices at exact seam fractions [0, 0.25] and [0.25, 1].
-        let slices = try XCTUnwrap(SpineSurfaceRenderer.makeSlices(surface: surface))
-        XCTAssertEqual(slices.count, 2)
-        XCTAssertEqual(slices[0].start, 0)
-        XCTAssertEqual(slices[0].end, 0.25)
-        XCTAssertEqual(slices[0].image.width, 1)
-        XCTAssertEqual(slices[1].start, 0.25)
-        XCTAssertEqual(slices[1].end, 1)
-        XCTAssertEqual(slices[1].image.width, 3)
+        // The seam at 0.25 splits the grid into bands of one and three columns.
+        XCTAssertEqual(SpineEdgeRenderer.bandRanges(columns: 4, seams: [0.25]), [0..<1, 1..<4])
 
         // Off-main-thread Book Wall image has a razor-sharp seam at x = 100.
         let renderedPixels = try PixelBuffer(
-            try XCTUnwrap(SpineSurfaceRenderer.makeImage(surface: surface, width: 400, height: 60)))
+            try XCTUnwrap(
+                SpineEdgeRenderer.image(try softPaint(surface), width: 400, height: 60)))
         let leftOfSeam = renderedPixels.pixel(x: 99, y: 30)
         let rightOfSeam = renderedPixels.pixel(x: 100, y: 30)
         XCTAssertEqual(leftOfSeam.r, 0xCC, accuracy: 2)
@@ -598,7 +596,7 @@ final class SpineSurfaceTests: XCTestCase {
             try XCTUnwrap(
                 BookWallSpineTexture.filled(
                     wallLetteringImage, book: book, cloth: wallStyle.background,
-                    edgeColors: [try StyleColor(hex: "#00FF00")], surface: surface)))
+                    edgeColors: [try StyleColor(hex: "#00FF00")], edge: try softPaint(surface))))
         let topMid = filledPixels.pixel(x: filledPixels.width / 2, y: 0)
         XCTAssertLessThan(topMid.g, 40, "bandedEdge must suppress cover fold")
     }
@@ -705,7 +703,9 @@ final class SpineSurfaceTests: XCTestCase {
             try XCTUnwrap(
                 BookWallSpineTexture.filled(
                     texture, book: thinBook, cloth: wallStyle.background,
-                    edgeColors: [try StyleColor(hex: "#00FF00")], surface: surface)))
+                    edgeColors: [try StyleColor(hex: "#00FF00")],
+                    edge: wallStyle.edgePaint(
+                        book: thinBook, lettering: wallSlot.lettering, length: length))))
         let foldPixel = filledPixels.pixel(x: filledPixels.width / 2, y: 0)
         XCTAssertGreaterThan(foldPixel.g, 90, "solidRuled keeps cover fold")
 

@@ -13,6 +13,13 @@ enum BookWallLocalSpine {
         var designAccent: StyleColor? = nil
         /// Optional precomputed edge or ruled surface from a companion design or series look.
         var surface: SpineSurface? = nil
+        /// The reader's pick of how a cover edge paints (`SpineEdgeStyle.choice(in:)`) from the
+        /// book's own design, or `nil` for its automatic style. Book Wall sets it per book
+        /// (`BookWallRasterizer.render`), because a series look carries no pick.
+        var edgeStyle: SpineEdgeStyle? = nil
+        /// The book whose automatic edge style paints (`SpineEdgeSource`), or `nil` for the book
+        /// itself.
+        var edgeSource: SpineEdgeSource? = nil
 
         /// The color of a five-star book's sprayed edges and of its headband's second stripe,
         /// as on the iPhone: the design's accent, else the lettering mixed 45 percent toward
@@ -28,6 +35,19 @@ enum BookWallLocalSpine {
             guard surface?.isSolidRuled == true else { return nil }
             return SpineSurface.solidRuleColor(
                 cloth: background, ink: foreground, accent: accent)
+        }
+
+        /// The paint of `book`'s cover edge with `lettering` along a spine `length` long, or
+        /// `nil` without an edge, as the iPhone's `SpineView` paints it.
+        func edgePaint(book: Book, lettering: SpineLettering, length: CGFloat) -> SpineEdgePaint? {
+            surface.flatMap {
+                SpineEdgePaint(
+                    surface: $0,
+                    source: edgeSource ?? SpineEdgeSource(bookID: book.id, title: book.spineTitle),
+                    choice: edgeStyle,
+                    cloth: background.hex, ink: foreground.hex,
+                    titleEnd: lettering.titleEnd(spineLength: length))
+            }
         }
     }
 
