@@ -101,23 +101,40 @@ final class LibraryModel {
         }
     }
 
+    /// The `UserDefaults` key of `matchSeriesSpines`.
+    nonisolated static let matchSeriesSpinesKey = "matchSeriesSpines"
+
+    /// Whether books in a series match their series' spine by default on this Apple TV: off by
+    /// default, and on where **Settings → Spines → Match series spines** is on. Per-book choices
+    /// in `SeriesLinkV1` override this (`SeriesDesigns.matchesSeries(link:default:)`).
+    var matchSeriesSpines: Bool {
+        didSet {
+            guard matchSeriesSpines != oldValue else { return }
+            dependencies.defaults.set(matchSeriesSpines, forKey: Self.matchSeriesSpinesKey)
+            refreshSeriesSources()
+            if matchSeriesSpines { queueSpineDesignRefresh(restarting: true) }
+        }
+    }
+
     /// What Book Wall draws `books` with, by book ID.
     ///
-    /// A book whose look group (`SeriesDesigns.lookKey(of:link:)`, with `links`) has a series
-    /// look in `looks` draws the look as its design (`looks` in the result), unless its link
-    /// keeps its own look. Every other book draws its companion design from `designs`, if any,
-    /// and `sources` gives the books that draw another book's design instead
-    /// (`SeriesDesigns.sources(books:designs:links:)` over the books of groups without a look).
-    /// `mates` gives, for each book that draws a shared design, every book that draws it, so
-    /// Book Wall can check once, where spines are prepared, that the shared face letters all of
-    /// them (`BookWallPreparation.drawnDesigns(of:designs:looks:sources:mates:)`). Each mate
-    /// keeps only its ID, title, and author, so a sync that changes another field, such as a
-    /// current read's progress, leaves `mates` equal and doesn't rebuild the wall. `edges` gives
-    /// the volume whose automatic edge style each of those books paints: its look's source book,
-    /// even outside the library, or its series source.
+    /// Only books that match their series' spine (`SeriesDesigns.matchesSeries(link:default:)`)
+    /// join a look group: a book whose look group (`SeriesDesigns.lookKey(of:link:)`, with
+    /// `links`) has a series look in `looks` draws the look as its design (`looks` in the result).
+    /// Every other matching book draws its companion design from `designs`, if any, and `sources`
+    /// gives the books that draw another matching book's design instead
+    /// (`SeriesDesigns.sources(books:designs:links:matchSeriesSpines:)` over groups without a
+    /// look). Non-matching books draw their own designs. `mates` gives, for each book that draws a
+    /// shared design, every book that draws it, so Book Wall can check once, where spines are
+    /// prepared, that the shared face letters all of them
+    /// (`BookWallPreparation.drawnDesigns(of:designs:looks:sources:mates:)`). Each mate keeps only
+    /// its ID, title, and author, so a sync that changes another field, such as a current read's
+    /// progress, leaves `mates` equal and doesn't rebuild the wall. `edges` gives the volume whose
+    /// automatic edge style each of those books paints: its look's source book, even outside the
+    /// library, or its series source.
     nonisolated static func seriesDrawing(
         of books: [Book], designs: [Int: SpineDesignV1] = [:], links: [Int: SeriesLinkV1] = [:],
-        looks: [SeriesLookKey: SeriesLookV1] = [:]
+        looks: [SeriesLookKey: SeriesLookV1] = [:], matchSeriesSpines: Bool = false
     ) -> (
         sources: [Int: Book], looks: [Int: SpineDesignV1], mates: [Int: [Book]],
         edges: [Int: SpineEdgeSource]
@@ -130,7 +147,9 @@ final class LibraryModel {
             books.map { ($0.id, $0.spineTitle) }, uniquingKeysWith: { first, _ in first })
         for book in books {
             let link = links[book.id]
-            if link?.ownLook == true { continue }
+            guard SeriesDesigns.matchesSeries(link: link, default: matchSeriesSpines) else {
+                continue
+            }
             if let key = SeriesDesigns.lookKey(of: book, link: link), let look = looks[key] {
                 if drawn[book.id] == nil { looked[key, default: []].append(book) }
                 // Each member's copy carries the look's dot pick, so the series agrees.
@@ -143,7 +162,10 @@ final class LibraryModel {
             }
         }
         let sources =
-            SeriesDesigns.sources(books: Array(ranked.values), designs: designs, links: links)
+            SeriesDesigns.sources(
+                books: Array(ranked.values), designs: designs, links: links,
+                matchSeriesSpines: matchSeriesSpines
+            )
             .compactMapValues { ranked[$0] }
         func lettering(_ books: [Book]) -> [Book] {
             books.map { Book(id: $0.id, title: $0.title, author: $0.author) }
@@ -170,8 +192,10 @@ final class LibraryModel {
         let drawing =
             BookPresentation.showsCompanionSpines
             ? Self.seriesDrawing(
-                of: allBooks, designs: spineDesigns, links: seriesLinks, looks: seriesLooks)
-            : Self.seriesDrawing(of: allBooks, links: seriesLinks)
+                of: allBooks, designs: spineDesigns, links: seriesLinks, looks: seriesLooks,
+                matchSeriesSpines: matchSeriesSpines)
+            : Self.seriesDrawing(
+                of: allBooks, links: seriesLinks, matchSeriesSpines: matchSeriesSpines)
         if drawing.sources != seriesSources { seriesSources = drawing.sources }
         if drawing.looks != lookDesigns { lookDesigns = drawing.looks }
         if drawing.mates != seriesMates { seriesMates = drawing.mates }
@@ -235,8 +259,9 @@ final class LibraryModel {
     }
 
     /// Makes `seriesID` the series `book`'s details name and its spine's look follows, saved as
-    /// the book's `SeriesLinkV1` as the iPhone and Mac save it: the link keeps the own-look
-    /// choice iCloud holds, and picking the book's shortest series names no series, which deletes
+    /// the book's `SeriesLinkV1` as the iPhone and Mac save it: the link keeps any per-book
+    /// series style choice (`ownLook` / `matchSeries`) iCloud holds, and picking the book's
+    /// shortest series names no series, which deletes
     /// a link that then changes nothing (`SpineCloudStore.setSeriesLink(_:accountID:bookID:)`).
     /// The pick shows at once.
     ///
@@ -254,7 +279,8 @@ final class LibraryModel {
             accountID: accountID, bookID: book.id,
             linkedSeriesID: seriesID == SeriesDesigns.styleSeries(of: book, link: nil)?.id
                 ? nil : seriesID,
-            ownLook: old?.ownLook == true, chosenAt: dependencies.now())
+            ownLook: old?.ownLook == true, matchSeries: old?.matchSeries,
+            chosenAt: dependencies.now())
         let link = chosen.changesNothing ? nil : chosen
         guard link?.linkedSeriesID != old?.linkedSeriesID || old?.standsAlone == true else {
             return
@@ -865,6 +891,7 @@ final class LibraryModel {
             ?? ShelfPreferences()
         // Opt-in: the published privacy policy describes iCloud storage as off by default.
         iCloudEnabled = defaults.object(forKey: "iCloudEnabled") as? Bool ?? false
+        matchSeriesSpines = defaults.bool(forKey: Self.matchSeriesSpinesKey)
         activeHardcoverAccountID = defaults.string(forKey: "activeHardcoverAccountID")
         accountMerges =
             defaults.dictionary(forKey: "iCloudAccountMerges") as? [String: String] ?? [:]
@@ -2316,9 +2343,9 @@ final class LibraryModel {
         if rebuild { rebuildLibrary() }
     }
 
-    /// Saves a series look for each look group of `books` that has none, so other devices draw
-    /// the group alike. Saving never replaces a look another device saved first; that look is
-    /// kept instead. Books whose link keeps their own look don't count toward a group.
+    /// Saves a series look for each active look group of `books` that has none, so other devices
+    /// draw the group alike. Saving never replaces a look another device saved first; that look is
+    /// kept instead. Books that don't match their series don't count toward a group.
     ///
     /// A group with a usable companion design copies the design that
     /// `SeriesDesigns.lookDesign(of:designs:)` picks. When `samplesCovers` is set, because
@@ -2329,7 +2356,10 @@ final class LibraryModel {
     private func createMissingSeriesLooks(
         of books: [Book], accountID: String, samplesCovers: Bool, requestID: UUID
     ) async {
-        let groups = SeriesDesigns.lookGroups(books, links: seriesLinks)
+        let groups =
+            SeriesDesigns.lookGroups(
+                books, links: seriesLinks, matchSeriesSpines: matchSeriesSpines
+            )
             .filter { seriesLooks[$0.key] == nil }
         guard !groups.isEmpty else { return }
         let shown = Dictionary(

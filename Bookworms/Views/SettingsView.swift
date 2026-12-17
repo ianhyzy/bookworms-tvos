@@ -322,9 +322,10 @@ struct SettingsView: View {
     }
 
     /// Which models made the spine designs the library draws, with a count for each, read from
-    /// the cached designs (`LibraryModel.designMakers`), which devices design spines, and why a
-    /// book can look different on another device, and the **Solid cover spines** toggle,
-    /// which the iPhone and Mac have under the same name. It fits on one screen.
+    /// the cached designs (`LibraryModel.designMakers`), which devices design spines, why a book
+    /// can look different on another device, and the **Solid cover spines** and
+    /// **Match series spines** toggles, which the iPhone and Mac have under the same names. It
+    /// fits on one screen.
     private var spinesSettings: some View {
         let designs = library.designMakers
         return columns {
@@ -357,6 +358,9 @@ struct SettingsView: View {
             )
             .font(.system(size: 26))
             .accessibilityIdentifier("solid-spines-toggle")
+            Toggle("Match series spines", isOn: $library.matchSeriesSpines)
+                .font(.system(size: 26))
+                .accessibilityIdentifier("match-series-spines-toggle")
         } trailing: {
             settingLabel(
                 "Which devices design spines",

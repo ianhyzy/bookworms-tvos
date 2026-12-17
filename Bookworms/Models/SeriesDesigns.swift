@@ -14,24 +14,37 @@ struct SeriesLookKey: Hashable, Comparable, Sendable {
     }
 }
 
-/// Decides which books in a series draw with one spine look, so a series looks alike on the
-/// shelf: the same font and colors, with only the title, author, and thickness changing. The
-/// rules match the iPhone companion's `SeriesDesigns`, and so do the names of `styleSeries`,
-/// `lookKey`, `authorKeys`, and `lookGroups`, though this app's helpers take its own types.
+/// Decides which books in a series draw with one spine look, so opted-in series books look alike
+/// on the shelf: the same font and colors, with only the title, author, and thickness changing.
+/// The rules match the iPhone companion's `SeriesDesigns`, and so do the names of `matchesSeries`,
+/// `styleSeries`, `lookKey`, `authorKeys`, and `lookGroups`, though this app's helpers take its
+/// own types.
 ///
-/// A look group (`SeriesLookKey`) draws its synced series look (`SeriesLookV1`) when one exists.
-/// Without one, each book draws the design of the group's best-ranked book that can lend it
-/// (`sources(books:designs:links:)`). Each book keeps its own saved style either way.
+/// By default, each book draws its own spine design. A book joins its series' look group
+/// (`SeriesLookKey`) only when `matchesSeries(link:default:)` is `true` — either because the
+/// reader opted the book in on iPhone or Mac (`SeriesLinkV1.matchSeries == true`), or because this
+/// Apple TV's **Match series spines** setting is on and the book has not opted out. A look group
+/// draws its synced series look (`SeriesLookV1`) when one exists; without one, each matching book
+/// draws the design of the group's best-ranked matching book that can lend it
+/// (`sources(books:designs:links:matchSeriesSpines:)`). Each book keeps its own saved style either
+/// way.
 ///
 /// Books that draw one design share its font. They letter it in its face only when the face has
 /// a glyph for every one of them (`canLetter(_:font:uppercase:)`); otherwise all of them letter
 /// it in its system typeface (`SpineDesignV1.inSystemTypeface`), which letters any book. No book
 /// leaves its series' design, or takes another book's, because the shared face lacks a glyph.
-/// The look key names the look's record (`SeriesLookV1`), so keep `styleSeries`, `lookKey`, and
-/// `subseries` in step with the iPhone companion: keys that differ between the apps give one
-/// group two looks, and a changed rule leaves earlier looks unused. Keep the series label
+/// The look key names the look's record (`SeriesLookV1`), so keep `matchesSeries`, `styleSeries`,
+/// `lookKey`, and `subseries` in step with the iPhone companion: keys that differ between the apps
+/// give one group two looks, and a changed rule leaves earlier looks unused. Keep the series label
 /// (`shownSeries(of:link:)` and `label(of:)`) in step too, so both apps name the same series.
 enum SeriesDesigns {
+    /// Whether a book with `link` matches its series' spine when this Apple TV's
+    /// **Match series spines** setting is `matchSeriesSpines`: the link's explicit per-book choice
+    /// (`SeriesLinkV1.seriesStyleChoice`), else `matchSeriesSpines`.
+    static func matchesSeries(link: SeriesLinkV1?, default matchSeriesSpines: Bool = false) -> Bool
+    {
+        link?.seriesStyleChoice ?? matchSeriesSpines
+    }
     /// The series whose look `book` draws: its link, else its shortest series.
     ///
     /// A link that stands alone gives `nil`, and a link to a series gives that series with the
@@ -70,13 +83,14 @@ enum SeriesDesigns {
     }
 
     /// Groups `books` by look key (`lookKey(of:link:)`, with `links`), leaving out books without
-    /// one and books whose link keeps their own look, as the iPhone companion's
-    /// `lookGroups(_:)` does.
-    static func lookGroups(_ books: [Book], links: [Int: SeriesLinkV1] = [:])
-        -> [SeriesLookKey: [Book]]
-    {
+    /// one and books that do not match their series' spine (`matchesSeries(link:default:)`), as
+    /// the iPhone companion's `lookGroups(_:matchSeriesSpines:)` does.
+    static func lookGroups(
+        _ books: [Book], links: [Int: SeriesLinkV1] = [:], matchSeriesSpines: Bool = false
+    ) -> [SeriesLookKey: [Book]] {
         var groups: [SeriesLookKey: [Book]] = [:]
-        for book in books where links[book.id]?.ownLook != true {
+        for book in books
+        where matchesSeries(link: links[book.id], default: matchSeriesSpines) {
             if let key = lookKey(of: book, link: links[book.id]) {
                 groups[key, default: []].append(book)
             }
@@ -212,18 +226,20 @@ enum SeriesDesigns {
     /// source maps to itself, and a book that draws its own design and lends it to no one is
     /// absent. This is the rule for look groups without a saved look.
     ///
-    /// Each look group (`lookGroups(_:links:)`) is decided in `ranksBefore` order, so a book
-    /// whose link keeps its own look neither lends nor borrows. A book lends when it has a
+    /// Each look group (`lookGroups(_:links:matchSeriesSpines:)`) is decided in `ranksBefore`
+    /// order, so a book that doesn't match its series neither lends nor borrows. A book lends when
+    /// it has a
     /// companion design in `designs` made for it as it is now (`isCurrent(_:for:)`), in any face,
     /// since Book Wall draws a blocked one in its upright stand-in, as the iPhone does. Every
     /// book ranked after a group's best-ranked lender draws that lender's design; earlier books
     /// draw their own. A book without a design, or with a stale one, lends to no one. The result
     /// doesn't depend on the order of `books`.
     static func sources(
-        books: [Book], designs: [Int: SpineDesignV1], links: [Int: SeriesLinkV1] = [:]
+        books: [Book], designs: [Int: SpineDesignV1], links: [Int: SeriesLinkV1] = [:],
+        matchSeriesSpines: Bool = false
     ) -> [Int: Int] {
         var sources: [Int: Int] = [:]
-        for books in lookGroups(books, links: links).values {
+        for books in lookGroups(books, links: links, matchSeriesSpines: matchSeriesSpines).values {
             var source: Book?
             for book in books.sorted(by: { ranksBefore($0, $1, links: links) }) {
                 if let source {

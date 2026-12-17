@@ -452,10 +452,12 @@ extension SeriesLookV1 {
     }
 }
 
-/// The reader's series choice for one book: a series to draw its look from, no series, or its own
-/// look instead of its series'. The iPhone and Mac app saves every kind; picking a series in this
-/// app's book details saves the first (`SpineCloudStore.setSeriesLink(_:accountID:bookID:)`).
-/// Choosing the default deletes the record (`changesNothing`).
+/// The reader's series choice for one book: a series to draw its look from, no series, or an
+/// explicit per-book **Match series spine** choice (`matchSeries`: `true` to match its series'
+/// spine, `false` to keep its own design, or `nil` to follow each device's **Match series spines**
+/// setting). The iPhone and Mac app saves every kind; picking a series in this app's book details
+/// saves the first (`SpineCloudStore.setSeriesLink(_:accountID:bookID:)`). Choosing the default
+/// deletes the record (`changesNothing`).
 struct SeriesLinkV1: Codable, Equatable, Sendable {
     var version = 1
     let accountID: String
@@ -464,13 +466,25 @@ struct SeriesLinkV1: Codable, Equatable, Sendable {
     var linkedSeriesID: Int? = nil
     /// Whether the book draws as if it belonged to no series.
     var standsAlone = false
-    /// Whether the book draws its own design instead of its series' look.
+    /// Legacy flag kept in sync with `matchSeries == false` so older builds decode and respect
+    /// per-book opt-outs.
     var ownLook = false
+    /// Explicit per-book **Match series spine** choice from the iPhone or Mac: `true` to match
+    /// its series' look, `false` to keep its own design, or `nil` to follow this Apple TV's
+    /// **Match series spines** setting. Records saved before this field existed omit it:
+    /// `ownLook == true` reads as `false` and `ownLook == false` reads as `nil`.
+    var matchSeries: Bool? = nil
     let chosenAt: Date
+
+    /// The reader's explicit per-book choice: `true` to match its series' spine, `false` to keep
+    /// its own design, or `nil` to follow this Apple TV's **Match series spines** setting.
+    var seriesStyleChoice: Bool? { matchSeries ?? (ownLook ? false : nil) }
 
     /// Whether the link leaves the book as it is without one, so it is deleted, not saved, as on
     /// the iPhone and Mac.
-    var changesNothing: Bool { linkedSeriesID == nil && !standsAlone && !ownLook }
+    var changesNothing: Bool {
+        linkedSeriesID == nil && !standsAlone && !ownLook && matchSeries == nil
+    }
 
     func isValid(accountID: String, book: Book) -> Bool {
         isValid(accountID: accountID, bookID: book.id)
@@ -479,7 +493,8 @@ struct SeriesLinkV1: Codable, Equatable, Sendable {
     func isValid(accountID: String, bookID: Int) -> Bool {
         version == 1 && self.accountID == accountID && !accountID.isEmpty
             && accountID.count <= 512 && self.bookID > 0 && self.bookID == bookID
-            && (linkedSeriesID.map { $0 > 0 } ?? true) && chosenAt.timeIntervalSince1970.isFinite
+            && (linkedSeriesID.map { $0 > 0 } ?? true) && !(ownLook && matchSeries == true)
+            && chosenAt.timeIntervalSince1970.isFinite
     }
 }
 
@@ -819,10 +834,11 @@ actor SpineCloudStore {
     /// reads.
     ///
     /// This app chooses only the series (`linkedSeriesID` and `standsAlone`), so the saved link
-    /// keeps the `ownLook` of the record CloudKit holds, which the iPhone and Mac set, or none
-    /// without a record. A link that then changes nothing (`SeriesLinkV1.changesNothing`) deletes
-    /// the book's `SeriesLinkV1` record, as the iPhone and Mac do. A save retries up to three
-    /// times when another device changes the record meanwhile.
+    /// keeps the `ownLook` and `matchSeries` choices of the record CloudKit holds, which the
+    /// iPhone and Mac set, or none without a record. A link that then changes nothing
+    /// (`SeriesLinkV1.changesNothing`) deletes the book's `SeriesLinkV1` record, as the iPhone
+    /// and Mac do. A save retries up to three times when another device changes the record
+    /// meanwhile.
     ///
     /// Throws when CloudKit is unavailable, the save fails, or the record holds another type or a
     /// link this app can't read, which it leaves unchanged.
@@ -854,6 +870,7 @@ actor SpineCloudStore {
             if exists, current == nil { throw CloudStorageError.incomplete }
             var merged = link
             merged.ownLook = current?.ownLook ?? false
+            merged.matchSeries = current?.matchSeries
             if merged.changesNothing {
                 if exists { try await database.delete(id) }
                 done = true

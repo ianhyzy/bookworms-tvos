@@ -65,16 +65,27 @@ final class SeriesDesignsTests: XCTestCase {
     }
 
     private func link(
-        _ bookID: Int, series: Int? = nil, standsAlone: Bool = false, ownLook: Bool = false
+        _ bookID: Int, series: Int? = nil, standsAlone: Bool = false, ownLook: Bool = false,
+        matchSeries: Bool? = nil
     ) -> SeriesLinkV1 {
         SeriesLinkV1(
             accountID: "account", bookID: bookID, linkedSeriesID: series,
-            standsAlone: standsAlone, ownLook: ownLook, chosenAt: Date(timeIntervalSince1970: 0))
+            standsAlone: standsAlone, ownLook: ownLook, matchSeries: matchSeries,
+            chosenAt: Date(timeIntervalSince1970: 0))
     }
 
     func testLookGroupsLeaveOutBooksThatKeepTheirOwnLook() {
         let books = [book(1), book(2), book(3), book(4, series: nil)]
-        let groups = SeriesDesigns.lookGroups(books, links: [2: link(2, ownLook: true)])
+        // By default (**Match series spines** off), unset books don't join a look group; only
+        // opted-in books do.
+        XCTAssertTrue(SeriesDesigns.lookGroups(books).isEmpty)
+        let optedIn = SeriesDesigns.lookGroups(books, links: [1: link(1, matchSeries: true)])
+        XCTAssertEqual(
+            optedIn.mapValues { $0.map(\.id) },
+            [SeriesLookKey(seriesID: 7, group: "|mattdinniman"): [1]])
+        // With **Match series spines** on, unset books join unless they opted out.
+        let groups = SeriesDesigns.lookGroups(
+            books, links: [2: link(2, ownLook: true)], matchSeriesSpines: true)
         XCTAssertEqual(
             groups.mapValues { $0.map(\.id) },
             [SeriesLookKey(seriesID: 7, group: "|mattdinniman"): [1, 3]])
@@ -291,12 +302,14 @@ final class SeriesDesignsTests: XCTestCase {
             cityWatch(3, featuredPosition: 5, position: 3),
         ]
         XCTAssertEqual(
-            SeriesDesigns.sources(books: books, designs: designs(for: books)), [1: 2, 2: 2, 3: 2],
+            SeriesDesigns.sources(
+                books: books, designs: designs(for: books), matchSeriesSpines: true),
+            [1: 2, 2: 2, 3: 2],
             "Book 2 is first in City Watch")
         XCTAssertEqual(
             SeriesDesigns.sources(
                 books: books, designs: designs(for: books),
-                links: [2: link(2, standsAlone: true)]),
+                links: [2: link(2, standsAlone: true)], matchSeriesSpines: true),
             [1: 1, 3: 1])
     }
 
@@ -406,9 +419,17 @@ final class SeriesDesignsTests: XCTestCase {
             backgroundHex: "#102030", foregroundHex: "#F0E0D0", accentHex: "#C0A060",
             typeface: "serif", weight: 600, uppercase: false, fontFamily: "EB Garamond",
             fontPostScriptName: "EBGaramond-SemiBold", instanceWeight: 600)
+        // Default (Match series spines off): only opted-in books draw the synced series look.
+        let optInOnly = LibraryModel.seriesDrawing(
+            of: books, designs: [3: own], links: [2: link(2, matchSeries: true)],
+            looks: [look.key: look])
+        XCTAssertNil(optInOnly.looks[1])
+        XCTAssertEqual(optInOnly.looks[2]?.backgroundHex, "#102030")
+        XCTAssertNil(optInOnly.looks[3])
+
         let drawing = LibraryModel.seriesDrawing(
             of: books, designs: [3: own], links: [3: link(3, ownLook: true)],
-            looks: [look.key: look])
+            looks: [look.key: look], matchSeriesSpines: true)
         XCTAssertTrue(drawing.sources.isEmpty, "A group with a look lends no book's design")
         let first = try XCTUnwrap(drawing.looks[1])
         XCTAssertEqual(first.bookID, 1)
@@ -428,7 +449,7 @@ final class SeriesDesignsTests: XCTestCase {
         XCTAssertNil(drawing.mates[3])
 
         let without = LibraryModel.seriesDrawing(
-            of: books, designs: [1: design(for: books[0]), 3: own])
+            of: books, designs: [1: design(for: books[0]), 3: own], matchSeriesSpines: true)
         XCTAssertEqual(without.sources[2]?.id, 1, "Without a look, the best-ranked book lends")
         XCTAssertEqual(without.mates[2]?.map(\.id), [1, 2, 3])
 
@@ -436,7 +457,7 @@ final class SeriesDesignsTests: XCTestCase {
         progressed[1].progress = 0.5
         progressed[1].rating = 4
         let synced = LibraryModel.seriesDrawing(
-            of: progressed, designs: [1: design(for: books[0]), 3: own])
+            of: progressed, designs: [1: design(for: books[0]), 3: own], matchSeriesSpines: true)
         XCTAssertEqual(
             synced.mates, without.mates, "Fields the glyph check doesn't read leave mates equal")
     }
@@ -450,13 +471,14 @@ final class SeriesDesignsTests: XCTestCase {
             origin: "ios-pcc-v2", createdAt: Date(timeIntervalSince1970: 1_000),
             backgroundHex: "#102030", foregroundHex: "#F0E0D0", accentHex: "#C0A060",
             typeface: "serif", weight: 600, uppercase: false)
-        let drawing = LibraryModel.seriesDrawing(of: books, looks: [look.key: look])
+        let drawing = LibraryModel.seriesDrawing(
+            of: books, looks: [look.key: look], matchSeriesSpines: true)
         let source = SpineEdgeSource(bookID: 2, title: books[1].spineTitle)
         XCTAssertEqual(drawing.edges[1], source)
         XCTAssertEqual(drawing.edges[3], source)
 
         let without = LibraryModel.seriesDrawing(
-            of: books, designs: [1: design(for: books[0])])
+            of: books, designs: [1: design(for: books[0])], matchSeriesSpines: true)
         XCTAssertEqual(without.edges[3], SpineEdgeSource(bookID: 1, title: books[0].spineTitle))
 
         // The pick on book 3's own design applies to book 3 alone.
@@ -550,7 +572,8 @@ final class SeriesDesignsTests: XCTestCase {
             typeface: "serif", weight: 600, uppercase: false,
             provenance: "model:google/gemini-3.8-flash")
         let drawing = LibraryModel.seriesDrawing(
-            of: series, links: [3: link(3, ownLook: true)], looks: [look.key: look])
+            of: series, links: [3: link(3, ownLook: true)], looks: [look.key: look],
+            matchSeriesSpines: true)
         var onDevice = companionDesign(4, family: nil, postScriptName: nil)
         onDevice.provenance = "model:apple/on-device"
         let lender = book(6, series: 9)
@@ -797,7 +820,10 @@ final class SeriesDesignsTests: XCTestCase {
         let allowed =
             LibraryModel.seriesDrawing(
                 of: books,
-                designs: [1: design(for: books[0], family: "Oswald", postScriptName: "Oswald-Bold")]
+                designs: [
+                    1: design(for: books[0], family: "Oswald", postScriptName: "Oswald-Bold")
+                ],
+                matchSeriesSpines: true
             )
             .sources
         XCTAssertEqual(allowed[2]?.id, 1)
@@ -809,7 +835,8 @@ final class SeriesDesignsTests: XCTestCase {
             let remapped =
                 LibraryModel.seriesDrawing(
                     of: books,
-                    designs: [1: design(for: books[0], family: family, postScriptName: name)]
+                    designs: [1: design(for: books[0], family: family, postScriptName: name)],
+                    matchSeriesSpines: true
                 )
                 .sources
             XCTAssertEqual(remapped[2]?.id, 1, name)
@@ -847,7 +874,8 @@ final class SeriesDesignsTests: XCTestCase {
         var designs = designs(for: books)
         designs[1] = nil
         designs[6] = companionDesign(6, family: nil, postScriptName: nil)
-        let sources = SeriesDesigns.sources(books: books, designs: designs)
+        let sources = SeriesDesigns.sources(
+            books: books, designs: designs, matchSeriesSpines: true)
         XCTAssertNil(sources[1], "A book without a design lends to no one and draws its own")
         XCTAssertEqual(sources[2], 2, "A source maps to itself")
         XCTAssertEqual(sources[3], 2)
@@ -857,7 +885,7 @@ final class SeriesDesignsTests: XCTestCase {
         XCTAssertEqual(sources[7], 7)
         XCTAssertEqual(sources[8], 7)
 
-        let library = LibraryModel.seriesDrawing(of: books).sources
+        let library = LibraryModel.seriesDrawing(of: books, matchSeriesSpines: true).sources
         XCTAssertTrue(library.isEmpty, "Local spines lend to no one, as on the iPhone")
     }
 
@@ -871,7 +899,9 @@ final class SeriesDesignsTests: XCTestCase {
         ]
         for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
             XCTAssertEqual(
-                SeriesDesigns.sources(books: order.map { books[$0] }, designs: designs(for: books)),
+                SeriesDesigns.sources(
+                    books: order.map { books[$0] }, designs: designs(for: books),
+                    matchSeriesSpines: true),
                 [1: 1, 2: 1], "\(order)")
         }
     }
