@@ -496,9 +496,23 @@ final class SpineCloudTests: XCTestCase {
         let link = try JSONDecoder().decode(SeriesLinkV1.self, from: Data(json.utf8))
         XCTAssertEqual(link.linkedSeriesID, 2001)
         XCTAssertTrue(link.ownLook)
+        XCTAssertEqual(link.seriesStyleChoice, false)
         XCTAssertTrue(link.isValid(accountID: "42", book: book()))
         XCTAssertFalse(link.isValid(accountID: "42", book: book(id: 8)))
         XCTAssertFalse(link.isValid(accountID: "other", book: book()))
+        let optedIn = try JSONDecoder()
+            .decode(
+                SeriesLinkV1.self,
+                from: Data(
+                    #"{"version": 1, "accountID": "42", "bookID": 7, "standsAlone": false, "ownLook": false, "matchSeries": true, "chosenAt": 0}"#
+                        .utf8))
+        XCTAssertEqual(optedIn.seriesStyleChoice, true)
+        XCTAssertFalse(optedIn.changesNothing)
+        XCTAssertTrue(optedIn.isValid(accountID: "42", book: book()))
+        let contradictory = SeriesLinkV1(
+            accountID: "42", bookID: 7, ownLook: true, matchSeries: true,
+            chosenAt: Date(timeIntervalSince1970: 0))
+        XCTAssertFalse(contradictory.isValid(accountID: "42", book: book()))
         let unlinked = try JSONDecoder()
             .decode(
                 SeriesLinkV1.self,
@@ -506,6 +520,7 @@ final class SpineCloudTests: XCTestCase {
                     #"{"version": 1, "accountID": "42", "bookID": 7, "standsAlone": true, "ownLook": false, "chosenAt": 0}"#
                         .utf8))
         XCTAssertNil(unlinked.linkedSeriesID)
+        XCTAssertNil(unlinked.seriesStyleChoice)
         XCTAssertTrue(unlinked.isValid(accountID: "42", book: book()))
     }
 
@@ -547,11 +562,13 @@ final class SpineCloudTests: XCTestCase {
         let store = SpineCloudStore(database: database, cacheURL: cacheURL)
         let offline = SpineCloudStore(
             database: FakeSpineDatabase(status: .noAccount), cacheURL: cacheURL)
-        func pick(_ series: Int?, ownLook: Bool = false, at seconds: TimeInterval = 0)
-            -> SeriesLinkV1
-        {
+        func pick(
+            _ series: Int?, ownLook: Bool = false, matchSeries: Bool? = nil,
+            at seconds: TimeInterval = 0
+        ) -> SeriesLinkV1 {
             SeriesLinkV1(
                 accountID: "42", bookID: 7, linkedSeriesID: series, ownLook: ownLook,
+                matchSeries: matchSeries,
                 chosenAt: Date(timeIntervalSince1970: 1_780_000_000 + seconds))
         }
         try await store.setSeriesLink(pick(3), accountID: "42", bookID: 7)
@@ -578,6 +595,13 @@ final class SpineCloudTests: XCTestCase {
         try await store.setSeriesLink(pick(nil, at: 90), accountID: "42", bookID: 7)
         let ownLook = try await store.seriesLinks(accountID: "42", books: [book()]).values
         XCTAssertEqual(ownLook, [7: pick(nil, ownLook: true, at: 90)])
+
+        // An iPhone opt-in (`matchSeries == true`) stays when Apple TV picks another series or
+        // returns to the shortest series.
+        try await database.put(pick(3, matchSeries: true, at: 100))
+        try await store.setSeriesLink(pick(nil, at: 110), accountID: "42", bookID: 7)
+        let optedIn = try await store.seriesLinks(accountID: "42", books: [book()]).values
+        XCTAssertEqual(optedIn, [7: pick(nil, matchSeries: true, at: 110)])
 
         // A copy that keeps an own look the iPhone since removed deletes the record.
         try await database.put(pick(4, at: 120))

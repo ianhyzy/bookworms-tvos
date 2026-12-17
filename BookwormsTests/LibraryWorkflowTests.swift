@@ -2371,6 +2371,7 @@ final class LibraryWorkflowTests: XCTestCase {
         let fixture = try LibraryWorkflowFixture()
         defer { fixture.cleanUp() }
         fixture.defaults.set(true, forKey: "iCloudEnabled")
+        fixture.defaults.set(true, forKey: LibraryModel.matchSeriesSpinesKey)
         let books = (1...3)
             .map { id in
                 var book = fixture.book(id)
@@ -2423,6 +2424,7 @@ final class LibraryWorkflowTests: XCTestCase {
         let fixture = try LibraryWorkflowFixture()
         defer { fixture.cleanUp() }
         fixture.defaults.set(true, forKey: "iCloudEnabled")
+        fixture.defaults.set(true, forKey: LibraryModel.matchSeriesSpinesKey)
         let books = (1...3)
             .map { id in
                 var book = fixture.book(id)
@@ -2500,6 +2502,7 @@ final class LibraryWorkflowTests: XCTestCase {
         let fixture = try LibraryWorkflowFixture()
         defer { fixture.cleanUp() }
         fixture.defaults.set(true, forKey: "iCloudEnabled")
+        fixture.defaults.set(true, forKey: LibraryModel.matchSeriesSpinesKey)
         // Books 1 and 2 are in series 7, books 3 and 4 in series 8.
         let books = (1...4)
             .map { id in
@@ -2538,6 +2541,87 @@ final class LibraryWorkflowTests: XCTestCase {
         XCTAssertNil(model.lookDesigns[1], "A failed save leaves its group without a look")
         XCTAssertEqual(model.lookDesigns[3]?.bookID, 3)
         XCTAssertEqual(model.lookDesigns[4]?.bookID, 4)
+    }
+
+    /// By default (**Match series spines** off), Apple TV draws individual spines and creates no
+    /// looks for unset books, honors per-book opt-ins synced from iPhone/Mac, and flipping
+    /// `matchSeriesSpines` on restores series-first looks while respecting opt-outs.
+    func testMatchSeriesSpinesDefaultsOffAndHonorsPerBookChoices() async throws {
+        let fixture = try LibraryWorkflowFixture()
+        defer { fixture.cleanUp() }
+        fixture.defaults.set(true, forKey: "iCloudEnabled")
+        var books = (1...3)
+            .map { id in
+                var book = fixture.book(id)
+                book.seriesID = 7
+                book.seriesPosition = Double(id)
+                return book
+            }
+        var lookless = fixture.book(4)
+        lookless.seriesID = 8
+        lookless.seriesPosition = 1
+        books.append(lookless)
+        try fixture.save([fixture.snapshot(.hardcover, books: books)])
+        let key = SeriesLookKey(seriesID: 7, group: "|fictionalauthor")
+        let look = SeriesLookV1(
+            accountID: fixture.hardcoverAccountID, seriesID: 7, group: "|fictionalauthor",
+            sourceBookID: 1, origin: "ios-pcc-v2", createdAt: fixture.time,
+            backgroundHex: "#203040", foregroundHex: "#FFFFFF", accentHex: "#FFFFFF",
+            typeface: "serif", weight: 700, uppercase: false)
+        let looklessDesign = SpineDesignV1(
+            version: 1, accountID: fixture.hardcoverAccountID, bookID: 4,
+            workItemHash: SpineCloudIdentity.workItemHash(
+                accountID: fixture.hardcoverAccountID, book: lookless),
+            coverHash: String(repeating: "a", count: 64), generatorVersion: "ios-pcc-v2",
+            generatedAt: fixture.time, backgroundHex: "#102030", foregroundHex: "#FFFFFF",
+            accentHex: "#FFFFFF", typeface: "serif", weight: 700, uppercase: false)
+        let links = [
+            1: SeriesLinkV1(
+                accountID: fixture.hardcoverAccountID, bookID: 1, matchSeries: true,
+                chosenAt: fixture.time),
+            3: SeriesLinkV1(
+                accountID: fixture.hardcoverAccountID, bookID: 3, ownLook: true,
+                matchSeries: false, chosenAt: fixture.time),
+        ]
+        var dependencies = fixture.dependencies()
+        dependencies.sleep = { _ in }
+        dependencies.syncCloud = { _ in throw CloudStorageError.unavailable }
+        dependencies.fetchSpineDesigns = { _, _ in ([4: looklessDesign], true) }
+        dependencies.fetchSeriesLinks = { _, _ in (links, true) }
+        dependencies.fetchSeriesLooks = { _, _ in ([key: look], true) }
+        var created: [SeriesLookV1] = []
+        dependencies.createSeriesLook = {
+            created.append($0)
+            return $0
+        }
+        let model = LibraryModel(dependencies: dependencies)
+        XCTAssertFalse(model.matchSeriesSpines)
+        await model.start()
+        await model.waitForCloudSync()
+        await model.waitForCompanionRecords()
+
+        XCTAssertTrue(
+            created.isEmpty, "Unset series 8 seeds no look while Match series spines is off")
+        XCTAssertEqual(model.lookDesigns[1]?.backgroundHex, "#203040", "Opted-in book draws look")
+        XCTAssertNil(model.lookDesigns[2], "Unset book draws its own spine by default")
+        XCTAssertNil(model.lookDesigns[3], "Opted-out book draws its own spine")
+
+        model.matchSeriesSpines = true
+        XCTAssertTrue(fixture.defaults.bool(forKey: LibraryModel.matchSeriesSpinesKey))
+        XCTAssertEqual(model.lookDesigns[1]?.backgroundHex, "#203040")
+        XCTAssertEqual(model.lookDesigns[2]?.backgroundHex, "#203040", "Unset book now matches")
+        XCTAssertNil(model.lookDesigns[3], "Explicit opt-out still overrides global toggle")
+        await model.waitForCompanionRecords()
+        XCTAssertEqual(
+            created.map(\.seriesID), [8],
+            "Turning Match series spines on creates missing looks for newly active groups")
+        XCTAssertEqual(model.lookDesigns[4]?.backgroundHex, "#102030")
+
+        model.matchSeriesSpines = false
+        XCTAssertEqual(model.lookDesigns[1]?.backgroundHex, "#203040", "Opt-in still overrides off")
+        XCTAssertNil(model.lookDesigns[2])
+        XCTAssertNil(model.lookDesigns[3])
+        XCTAssertNil(model.lookDesigns[4])
     }
 
     func testCloudWorklistUsesCompleteHardcoverSnapshotAndClearsWhenDisabled() async throws {
