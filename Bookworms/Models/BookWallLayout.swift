@@ -37,10 +37,10 @@ struct BookWallLayout: Sendable {
     static let stackCenterY: Float = -0.25
     static let coverWrapThickness: Float = 0.006
     static let minimumLaneWidth: Float = 3.1
-    /// The room stacks get first. A crowded column gives up thickness beyond what its lettering
-    /// needs to stay this short, so a small wall frames close.
+    /// The room stacks get first. A small wall stays this short so it frames close; a taller
+    /// wall grows up to `maximumStackHeight` so long books keep their page-count thickness.
     static let shortStackHeight: Float = 8.5
-    /// The room stacks grow to before their lettering would have to shrink.
+    /// The room stacks grow to before extra books move to the next page.
     static let maximumStackHeight: Float = 12
     static let minimumSpineThickness: Float = 0.55
     /// Keeps each spine clearly longer than it is thick, so thick books do not read as blocks.
@@ -54,9 +54,10 @@ struct BookWallLayout: Sendable {
     /// About this many books share a column; fewer, taller columns fit the screen's height.
     static let booksPerColumn = 10
     static let maximumColumns = 4
-    /// A year this size always fits one page: `maximumColumns` stacks of the thickest spine
-    /// lettering can ask for, `maximumPageThickness` and its covering. It needs no measuring.
-    static let booksThatAlwaysFit = 36
+    /// A year this size always fits one page: `maximumColumns` stacks of 7 books at the thickest
+    /// possible spine (`maximumPageThickness` with max 25% variety and its covering, 1.637 each,
+    /// totaling 11.46 <= `maximumStackHeight`). It needs no measuring.
+    static let booksThatAlwaysFit = 28
     /// A little under the scale any full page shows at (`BookWallScene.spinePointsPerUnit(for:)`),
     /// which the screen's height sets, whatever its books' lengths. `pages(of:typographies:)`
     /// measures at this one scale, so it measures each book once. A page's real scale is the same
@@ -100,8 +101,8 @@ struct BookWallLayout: Sendable {
     }
 
     let columns: Int
-    /// The room the stacks have: `shortStackHeight`, or up to `maximumStackHeight` for a wall
-    /// whose lettering doesn't fit that.
+    /// The room the stacks have: `shortStackHeight`, or up to `maximumStackHeight` so every book
+    /// keeps its full thickness.
     let stackHeight: Float
     /// Where the bottom books rest, which is the shelf's top.
     var floorY: Float { Self.stackCenterY - stackHeight / 2 }
@@ -134,12 +135,13 @@ struct BookWallLayout: Sendable {
                 ?? Self.dimensions(
                     for: book, typography: typography(of: book), pointsPerUnit: pointsPerUnit)
         }
-        // A small wall keeps three columns unless their stacks would be too tall to letter.
+        // A small wall keeps three columns unless its stacks at full thickness pass the tallest
+        // room.
         let wanted = max(3, (books.count + Self.booksPerColumn - 1) / Self.booksPerColumn)
         let columnCount =
             (min(wanted, Self.maximumColumns)..<Self.maximumColumns)
             .first {
-                Self.tallestStack(sizes, columns: $0, \.textThickness) <= Self.maximumStackHeight
+                Self.tallestStack(sizes, columns: $0, \.spineThickness) <= Self.maximumStackHeight
             }
             ?? Self.maximumColumns
         columns = columnCount
@@ -157,17 +159,14 @@ struct BookWallLayout: Sendable {
                         index % columnCount == column ? size : nil
                     }
             }
-        // A crowded column first gives up thickness beyond what each spine's lettering needs, to
-        // fit `shortStackHeight`. A wall whose lettering needs more room takes what its spines
-        // want, up to `maximumStackHeight`. Only past that, which pages prevent, does every spine
-        // in a column shrink by one factor, below its lettering's needs.
-        let lettered = Self.tallestStack(sizes, columns: columnCount, \.textThickness)
-        let stackHeight =
-            lettered <= Self.shortStackHeight
-            ? Self.shortStackHeight
-            : min(
-                Self.maximumStackHeight,
-                Self.tallestStack(sizes, columns: columnCount, \.spineThickness))
+        // Grow stacks from `shortStackHeight` up to `maximumStackHeight` so long books keep their
+        // full page-count thickness. Pages split before any stack passes `maximumStackHeight`;
+        // only an unpaginated wall past that squeezes excess thickness first and then scales down.
+        let stackHeight = min(
+            Self.maximumStackHeight,
+            max(
+                Self.shortStackHeight,
+                Self.tallestStack(sizes, columns: columnCount, \.spineThickness)))
         self.stackHeight = stackHeight
         let laneThicknesses = lanes.indices.map { column in
             let dimensions = laneDimensions[column]
@@ -261,9 +260,10 @@ struct BookWallLayout: Sendable {
     }
 
     /// `books`, in order, split into pages that each hold as many of the next books as
-    /// `maximumColumns` stacks of `maximumStackHeight` letter without a squeeze, and the sizes it
-    /// measured at `fullPagePointsPerUnit`, which `init` can reuse. A year of up to
-    /// `booksThatAlwaysFit` books measures nothing. Returns `nil` when the task is cancelled.
+    /// `maximumColumns` stacks of `maximumStackHeight` fit at their full thickness (keeping both
+    /// page-count thickness and lettering without a squeeze), and the sizes it measured at
+    /// `fullPagePointsPerUnit`, which `init` can reuse. A year of up to `booksThatAlwaysFit`
+    /// books measures nothing. Returns `nil` when the task is cancelled.
     ///
     /// Measures each book once, so its cost is one pass over the year.
     static func pages(
@@ -284,7 +284,7 @@ struct BookWallLayout: Sendable {
                     ?? BookWallLocalSpine.typography(for: book, design: nil),
                 pointsPerUnit: fullPagePointsPerUnit)
             measured[book.id] = size
-            let height = size.textThickness + coverWrapThickness * 2
+            let height = size.spineThickness + coverWrapThickness * 2
             if stacks[(index - start) % maximumColumns] + height > maximumStackHeight {
                 ranges.append(start..<index)
                 start = index
