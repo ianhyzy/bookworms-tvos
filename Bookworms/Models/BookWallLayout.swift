@@ -141,7 +141,7 @@ struct BookWallLayout: Sendable {
         let columnCount =
             (min(wanted, Self.maximumColumns)..<Self.maximumColumns)
             .first {
-                Self.tallestStack(sizes, columns: $0, \.spineThickness) <= Self.maximumStackHeight
+                Self.tallestStack(sizes, columns: $0) <= Self.maximumStackHeight
             }
             ?? Self.maximumColumns
         columns = columnCount
@@ -166,7 +166,7 @@ struct BookWallLayout: Sendable {
             Self.maximumStackHeight,
             max(
                 Self.shortStackHeight,
-                Self.tallestStack(sizes, columns: columnCount, \.spineThickness)))
+                Self.tallestStack(sizes, columns: columnCount)))
         self.stackHeight = stackHeight
         let laneThicknesses = lanes.indices.map { column in
             let dimensions = laneDimensions[column]
@@ -247,14 +247,12 @@ struct BookWallLayout: Sendable {
         ratio.flatMap { $0.isFinite && $0 > 0 ? Float($0) : nil } ?? fallbackCoverAspectRatio
     }
 
-    /// The height of the tallest of `columns` stacks of `sizes` at the given `thickness`, with
-    /// the books dealt across the columns in order.
-    private static func tallestStack(
-        _ sizes: [Dimensions], columns: Int, _ thickness: KeyPath<Dimensions, Float>
-    ) -> Float {
+    /// The height of the tallest of `columns` stacks of `sizes` at their full `spineThickness`,
+    /// with the books dealt across the columns in order.
+    private static func tallestStack(_ sizes: [Dimensions], columns: Int) -> Float {
         var stacks = [Float](repeating: 0, count: columns)
         for (index, size) in sizes.enumerated() {
-            stacks[index % columns] += size[keyPath: thickness] + coverWrapThickness * 2
+            stacks[index % columns] += size.spineThickness + coverWrapThickness * 2
         }
         return stacks.max() ?? 0
     }

@@ -458,7 +458,7 @@ final class BookWallNavigationTests: XCTestCase {
         let sidebar = app.staticTexts["Book Wall"].firstMatch
         XCTAssertTrue(menu.exists)
         XCTAssertEqual(menu.label, "Page")
-        XCTAssertEqual(menu.value as? String, "1 of 2")
+        XCTAssertEqual(menu.value as? String, "1 of 3")
         XCTAssertEqual(menu.frame.minY, replay.frame.minY, accuracy: 1)
         XCTAssertEqual(menu.frame.height, replay.frame.height, accuracy: 1)
         XCTAssertLessThan(menu.frame.maxX, replay.frame.minX)
@@ -490,10 +490,13 @@ final class BookWallNavigationTests: XCTestCase {
         capture(app, name: "Book-Wall-page-2-falling")
         waitForFalls(falls + 1, in: app)
         RemoteNavigation.waitForFocus(menu)
-        XCTAssertEqual(menu.value as? String, "2 of 2")
+        XCTAssertEqual(menu.value as? String, "2 of 3")
         let secondPage = shownBooks(app)
         XCTAssertEqual(
-            secondPage, Array((firstPage.count + 1)...100), "No book is lost or repeated")
+            secondPage,
+            Array((firstPage.count + 1)...(firstPage.count + secondPage.count)),
+            "No book is lost or repeated")
+        XCTAssertLessThan(secondPage.last ?? 0, 100, "Page 3 holds the remaining books")
         capture(app, name: "Book-Wall-page-2")
 
         // Landing moves no focus, and Drop again drops the same page.
@@ -505,7 +508,7 @@ final class BookWallNavigationTests: XCTestCase {
         RemoteNavigation.press(.right, in: app, expecting: replay)
         replayAndWaitToLand(app)
         XCTAssertEqual(shownBooks(app), secondPage)
-        XCTAssertEqual(menu.value as? String, "2 of 2")
+        XCTAssertEqual(menu.value as? String, "2 of 3")
 
         // Down enters the new page's spines, and every spine stays on screen.
         RemoteNavigation.press(.left, in: app, expecting: menu)
@@ -550,7 +553,7 @@ final class BookWallNavigationTests: XCTestCase {
     func testDetailsReturnToTheSamePageAndBook() {
         let app = openInventedWall(books: 100, arguments: ["--test-wall-page=2"])
         let menu = app.buttons["book-wall-page-options"]
-        XCTAssertEqual(menu.value as? String, "2 of 2")
+        XCTAssertEqual(menu.value as? String, "2 of 3")
         let books = shownBooks(app)
         let entry = app.buttons["book-wall-\(books[0])"]
         RemoteNavigation.moveFocus(to: entry, in: app)
@@ -563,7 +566,7 @@ final class BookWallNavigationTests: XCTestCase {
         XCTAssertTrue(beside.waitForExistence(timeout: 5))
         RemoteNavigation.waitForFocus(beside)
         XCTAssertEqual(shownBooks(app), books)
-        XCTAssertEqual(menu.value as? String, "2 of 2")
+        XCTAssertEqual(menu.value as? String, "2 of 3")
 
         // Left from the leftmost spine and Back both reach the native sidebar.
         let sidebar = app.staticTexts["Book Wall"].firstMatch
@@ -576,7 +579,7 @@ final class BookWallNavigationTests: XCTestCase {
 
     func testAPagePastTheYearShowsTheLastPage() {
         let app = openInventedWall(books: 100, arguments: ["--test-wall-page=99"])
-        XCTAssertEqual(app.buttons["book-wall-page-options"].value as? String, "2 of 2")
+        XCTAssertEqual(app.buttons["book-wall-page-options"].value as? String, "3 of 3")
         XCTAssertEqual(shownBooks(app).last, 100)
     }
 
