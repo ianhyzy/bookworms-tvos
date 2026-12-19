@@ -61,18 +61,45 @@ final class BookWallLayoutTests: XCTestCase {
         XCTAssertEqual(BookWallLayout(books: books).columns, 4)
     }
 
-    func testStacksGrowOnlyWhenTheirLetteringNeedsTheRoom() {
-        func wall(_ count: Int) -> BookWallLayout {
+    func testStacksGrowToKeepFullBookThickness() {
+        func wall(_ count: Int, pages: Int = 300) -> BookWallLayout {
             BookWallLayout(
                 books: (1...count)
-                    .map { Book(id: $0, title: "Book \($0)", author: "Author", pages: 300) })
+                    .map { Book(id: $0, title: "Book \($0)", author: "Author", pages: pages) })
         }
         XCTAssertEqual(wall(8).stackHeight, BookWallLayout.shortStackHeight)
         XCTAssertEqual(wall(8).floorY, -4.5)
-        let tall = wall(72)
-        XCTAssertGreaterThan(tall.stackHeight, BookWallLayout.shortStackHeight)
-        XCTAssertLessThanOrEqual(tall.stackHeight, BookWallLayout.maximumStackHeight)
-        XCTAssertEqual(tall.floorY + tall.stackHeight / 2, BookWallLayout.stackCenterY)
+        let crowded = wall(40, pages: 700)
+        XCTAssertGreaterThan(crowded.stackHeight, BookWallLayout.shortStackHeight)
+        XCTAssertLessThanOrEqual(crowded.stackHeight, BookWallLayout.maximumStackHeight)
+        XCTAssertEqual(crowded.floorY + crowded.stackHeight / 2, BookWallLayout.stackCenterY)
+    }
+
+    func testLongBookKeepsThickSpineOnCrowdedWall() throws {
+        // A 40-book wall of short 1-line titles plus a 1,098-page doorstopper (like Infinite
+        // Jest): minimum text thicknesses sum below `shortStackHeight` (8.5), while full page-
+        // count thicknesses exceed it. The wall must grow past 8.5 (or paginate) so the
+        // doorstopper keeps its exact full `spineThickness` with zero squeeze.
+        var books: [Book] = [
+            Book(id: 1, title: "Infinite Jest", author: "David Foster Wallace", pages: 1_098),
+            Book(id: 2, title: "The Truth", author: "Terry Pratchett", pages: 320),
+        ]
+        for id in 3...40 {
+            books.append(
+                Book(id: id, title: "Book \(id)", author: "Author", pages: 600))
+        }
+        let pages = try XCTUnwrap(BookWallLayout.pages(of: books))
+        let pageOne = Array(books[try XCTUnwrap(pages.ranges.first)])
+        let layout = BookWallLayout(
+            books: pageOne, pointsPerUnit: BookWallLayout.fullPagePointsPerUnit,
+            measured: pages.measured)
+        let doorstopper = try XCTUnwrap(layout.slots.first { $0.book.id == 1 })
+        let expected = BookWallLayout.dimensions(
+            for: doorstopper.book,
+            typography: BookWallLocalSpine.typography(for: doorstopper.book, design: nil),
+            pointsPerUnit: BookWallLayout.fullPagePointsPerUnit)
+        XCTAssertGreaterThan(layout.stackHeight, BookWallLayout.shortStackHeight)
+        XCTAssertEqual(doorstopper.spineThickness, expected.spineThickness, accuracy: 0.001)
     }
 
     // MARK: - Pages
@@ -117,15 +144,46 @@ final class BookWallLayoutTests: XCTestCase {
     }
 
     func testTheThickestBooksStillFitTheYearThatAlwaysFits() throws {
-        // The most a stack can ask for: a title that can't letter takes the thickest spine.
-        let books = (1...(BookWallLayout.booksThatAlwaysFit + 1))
+        // The theoretical ceiling per book is `maximumPageThickness` * 1.25 + covering (1.637).
+        // Verify that `booksThatAlwaysFit` (28) fits cleanly under `maximumStackHeight` even at
+        // that ceiling, while 4 columns of 8 such books (32) would exceed it.
+        let worstBook =
+            BookWallLayout.maximumPageThickness * 1.25
+            + BookWallLayout.coverWrapThickness * 2
+        XCTAssertLessThanOrEqual(
+            Float(BookWallLayout.booksThatAlwaysFit / BookWallLayout.maximumColumns) * worstBook,
+            BookWallLayout.maximumStackHeight)
+        XCTAssertGreaterThan(
+            Float(BookWallLayout.booksThatAlwaysFit / BookWallLayout.maximumColumns + 1)
+                * worstBook,
+            BookWallLayout.maximumStackHeight)
+
+        let fit = (1...BookWallLayout.booksThatAlwaysFit)
             .map { id in
                 Book(
                     id: id, title: String(repeating: "Extraordinary ", count: 12),
                     author: "Author", pages: 1_400)
             }
-        let pages = try XCTUnwrap(BookWallLayout.pages(of: books))
-        XCTAssertEqual(pages.ranges.first, 0..<BookWallLayout.booksThatAlwaysFit)
+        let layout = BookWallLayout(books: fit, pointsPerUnit: BookWallLayout.fullPagePointsPerUnit)
+        XCTAssertLessThanOrEqual(layout.stackHeight, BookWallLayout.maximumStackHeight)
+        for slot in layout.slots {
+            let needs = BookWallLayout.dimensions(
+                for: slot.book,
+                typography: BookWallLocalSpine.typography(for: slot.book, design: nil),
+                pointsPerUnit: BookWallLayout.fullPagePointsPerUnit)
+            XCTAssertGreaterThanOrEqual(slot.spineThickness, needs.spineThickness - 0.001)
+        }
+        // Adding enough thick books overflows cleanly onto a second page.
+        let overflow = (1...(BookWallLayout.booksThatAlwaysFit + 12))
+            .map { id in
+                Book(
+                    id: id, title: String(repeating: "Extraordinary ", count: 12),
+                    author: "Author", pages: 1_400)
+            }
+        let pages = try XCTUnwrap(BookWallLayout.pages(of: overflow))
+        XCTAssertGreaterThan(pages.ranges.count, 1)
+        XCTAssertGreaterThanOrEqual(
+            pages.ranges.first?.count ?? 0, BookWallLayout.booksThatAlwaysFit)
     }
 
     /// Every page letters without a squeeze at the scale it shows at, in four columns of book-
@@ -152,6 +210,9 @@ final class BookWallLayoutTests: XCTestCase {
                     for: slot.book,
                     typography: BookWallLocalSpine.typography(for: slot.book, design: nil),
                     pointsPerUnit: layout.pointsPerUnit)
+                XCTAssertGreaterThanOrEqual(
+                    slot.spineThickness, needs.spineThickness - 0.001,
+                    "\(slot.book.title) lost thickness on page \(range)")
                 XCTAssertGreaterThanOrEqual(
                     slot.spineThickness, needs.textThickness - 0.001,
                     "\(slot.book.title) is squeezed on page \(range)")
@@ -188,7 +249,7 @@ final class BookWallLayoutTests: XCTestCase {
 
     /// A year of thick books, so few fill two pages and the test draws little.
     private func twoPageYear() -> [Book] {
-        (1...(BookWallLayout.booksThatAlwaysFit + 4))
+        (1...(BookWallLayout.booksThatAlwaysFit + 12))
             .map { id in
                 Book(
                     id: id, title: String(repeating: "Extraordinary ", count: 12),
@@ -200,18 +261,24 @@ final class BookWallLayoutTests: XCTestCase {
     func testPreparationReusesPagesAndClampsWhenTheLibraryShrinks() async throws {
         let preparation = BookWallPreparation()
         let books = twoPageYear()
+        let split = try XCTUnwrap(BookWallLayout.pages(of: books))
+        XCTAssertEqual(split.ranges.count, 2)
+        let firstRange = split.ranges[0]
+        let secondRange = split.ranges[1]
+
         await preparation.prepare(books, sources: [:], page: 1)
         let second = try XCTUnwrap(preparation.prepared)
         XCTAssertEqual(second.page, 1)
         XCTAssertEqual(second.pageCount, 2)
-        XCTAssertEqual(second.books, Array(books.suffix(4)))
-        XCTAssertEqual(preparation.totalCount, 4, "Progress counts the page, not the year")
+        XCTAssertEqual(second.books, Array(books[secondRange]))
+        XCTAssertEqual(
+            preparation.totalCount, secondRange.count, "Progress counts the page, not the year")
         XCTAssertNotNil(second.resources, "The page's meshes and textures are ready to draw")
         XCTAssertEqual(Set(second.labels.keys), Set(second.books.map(\.id)))
 
         await preparation.prepare(books, sources: [:], page: 0)
         let first = try XCTUnwrap(preparation.prepared)
-        XCTAssertEqual(first.books, Array(books.prefix(BookWallLayout.booksThatAlwaysFit)))
+        XCTAssertEqual(first.books, Array(books[firstRange]))
         await preparation.prepare(books, sources: [:], page: 1)
         XCTAssertEqual(preparation.prepared?.id, second.id, "A recent page isn't drawn again")
 
@@ -231,20 +298,23 @@ final class BookWallLayoutTests: XCTestCase {
     @MainActor
     func testPreparationKeepsABoundedNumberOfDrawnPages() async throws {
         let preparation = BookWallPreparation()
-        let books = (1...(BookWallLayout.booksThatAlwaysFit * 4 + 1))
+        let books = (1...160)
             .map { id in
                 Book(
                     id: id, title: String(repeating: "Extraordinary ", count: 12),
                     author: "Author", pages: 1_400)
             }
-        await preparation.prepare(books, sources: [:], page: 4)
+        let split = try XCTUnwrap(BookWallLayout.pages(of: books))
+        XCTAssertGreaterThanOrEqual(split.ranges.count, 5)
+        let lastIndex = split.ranges.count - 1
+        await preparation.prepare(books, sources: [:], page: lastIndex)
         let oldest = try XCTUnwrap(preparation.prepared)
-        XCTAssertEqual(oldest.pageCount, 5)
-        XCTAssertEqual(oldest.books.count, 1)
+        XCTAssertEqual(oldest.pageCount, split.ranges.count)
+        XCTAssertEqual(oldest.books.count, split.ranges[lastIndex].count)
         for page in 0..<3 {
             await preparation.prepare(books, sources: [:], page: page)
         }
-        await preparation.prepare(books, sources: [:], page: 4)
+        await preparation.prepare(books, sources: [:], page: lastIndex)
         XCTAssertNotEqual(preparation.prepared?.id, oldest.id, "The oldest page was let go")
     }
 
@@ -993,7 +1063,10 @@ final class BookWallLayoutTests: XCTestCase {
                     .map { Book(id: $0, title: "Book \($0)", author: "Author", pages: pages) })
         }
         let minimum = BookWallScene.minimumShelfThickness
-        for (count, columns) in [(8, 3), (30, 3), (40, 4)] {
+        // Short 3-column wall (8 doorstoppers): stays at `shortStackHeight` and minimum front.
+        // Tall 3-column (21) and 4-column (40) walls grow past `shortStackHeight`, so the front
+        // grows downward just enough to keep the shelf label at `minimumLabelPoints`.
+        for (count, columns, staysAtMinimum) in [(8, 3, true), (21, 3, false), (40, 4, false)] {
             let layout = wall(count)
             XCTAssertEqual(layout.columns, columns)
             XCTAssertEqual(
@@ -1003,15 +1076,38 @@ final class BookWallLayoutTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(
                 BookWallScene.labelPoints(for: layout, shelfThickness: thickness),
                 BookWallScene.minimumLabelPoints)
-            if columns == 3 {
+            if staysAtMinimum {
+                XCTAssertEqual(layout.stackHeight, BookWallLayout.shortStackHeight)
                 XCTAssertEqual(thickness, minimum)
             } else {
                 // The front is no taller than the minimum needs.
+                XCTAssertGreaterThan(thickness, minimum)
                 XCTAssertLessThan(
                     BookWallScene.labelPoints(for: layout, shelfThickness: thickness - 0.01),
                     BookWallScene.minimumLabelPoints)
             }
         }
+        // Width-driven growth at `shortStackHeight`: 31 slim books where the first four (one per
+        // column) take `maximumBookLength`, so all 4 columns reach full width while every stack
+        // stays well below `shortStackHeight`; width alone grows the front.
+        let wideShort = BookWallLayout(
+            books: (1...31)
+                .map {
+                    Book(
+                        id: $0,
+                        title: $0 <= 4
+                            ? String(repeating: "Extraordinary ", count: 6) : "Book \($0)",
+                        author: "Author", pages: 100)
+                })
+        XCTAssertEqual(wideShort.columns, 4)
+        XCTAssertEqual(wideShort.stackHeight, BookWallLayout.shortStackHeight)
+        XCTAssertEqual(
+            wideShort.totalWidth, 4 * (BookWallLayout.maximumBookLength + 0.24), accuracy: 0.001)
+        let wideFront = BookWallScene.shelfThickness(for: wideShort)
+        XCTAssertGreaterThan(wideFront, minimum)
+        XCTAssertLessThan(
+            BookWallScene.labelPoints(for: wideShort, shelfThickness: wideFront - 0.01),
+            BookWallScene.minimumLabelPoints)
         // Short books keep a 4-column wall narrow enough that its label already meets the
         // minimum, so the front keeps its minimum height.
         let narrow = wall(40, pages: 100)
