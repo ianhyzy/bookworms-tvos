@@ -7,8 +7,8 @@ The Local test plan combines deterministic service tests with tvOS remote-driven
 Run the tests a change touches before it merges, without asking. Routine verification after a change is:
 
 1. Lint each edited Swift file with `xcrun swift-format lint --strict`.
-2. Compile for the simulator, and run the affected test classes, or the plan that holds them, on a slim simulator.
-3. Before the pull request merges, run the [pre-merge check](#pre-merge-check) on its head commit, and the [visual check](#visual-check) when the change touches a view.
+2. While coding, run only the test classes for the piece you are changing, on a slim simulator. For a change to what is on screen or to how focus moves, run `python3 scripts/test-local.py --changed` once when the source is finished.
+3. After the review's fixes are committed, run the [pre-merge check](#pre-merge-check) once on the pull request's head commit, and the [visual check](#visual-check) when the change touches a view.
 
 Build and install on the Apple TV with `python3 scripts/device-build.py`, which compiles a Release build and launches it for manual testing, only when the owner asks and outside TV quiet hours.
 
@@ -50,7 +50,7 @@ Every launch passes `--example-profile`, so the captures show the owner's real r
 
 No launch shows the sidebar, which is closed at launch. To capture it by hand, launch a Debug simulator build with `--open-sidebar`, which opens the sidebar once My Shelf has its books, because `simctl` can't press the remote and tvOS asks before it opens a URL. The system closes an idle sidebar after about eight seconds, so take screenshots every second from launch and keep one that shows it. Add `--test-hardcover-rejected` to mark the sidebar's profile and its **Settings** row as they are after Hardcover rejects the saved login. The simulator has no login, so **Settings → Sources** doesn't match a real rejection: its Hardcover toggle is unavailable.
 
-The last line the script prints names the bundle's `REVIEW.md`, which lists the images, the commits, the changed files, and eight fixed questions drawn from the workspace rules: regressions, physical realism, legible lettering, the camera facing the action, motion, focus, clipped or overlapping content, and eyebrow labels. Start one agent on it, which may be a Sonnet agent, and have it follow that file and end with `VERDICT: pass` or `VERDICT: fail`. After a pass, run `python3 scripts/visual-check.py --record pass`, which writes `premerge/<commit>.visual.json` beside the pre-merge pass. After a fail, fix the regression and capture the new commit. `--record` needs the bundle of the checked-out commit.
+The last line the script prints names the bundle's `REVIEW.md`, which lists the images, the commits, the changed files, and eight fixed questions drawn from the workspace rules: regressions, physical realism, legible lettering, the camera facing the action, motion, focus, clipped or overlapping content, and eyebrow labels. Start one fresh Opus agent on it, 5.6 or newer, that didn't work on the change, and have it follow that file and end with `VERDICT: pass` or `VERDICT: fail`. The same agent critiques the change before the owner sees the sheet, as the workspace's Visual checks rule describes. After a pass, run `python3 scripts/visual-check.py --record pass`, which writes `premerge/<commit>.visual.json` beside the pre-merge pass. After a fail, fix the regression and capture the new commit. `--record` needs the bundle of the checked-out commit.
 
 `--surfaces shelf,bookWall` captures the named views instead of the mapped ones, `--head COMMIT --base COMMIT` checks another change, such as a merged one, and `--keep-builds` keeps the head commit's build in `.local/visual-check/build/` for another run. The base commit's build always stays there for the checkout's next run, and is rebuilt when the example profile changes.
 
