@@ -435,7 +435,7 @@ def main():
     print(f"Bundle: {bundle}")
     if manifest["not_captured"]:
         print("Not captured, so check by hand: " + ", ".join(SURFACES[name] for name in manifest["not_captured"]))
-    print(f"NEXT have a Sonnet agent follow {bundle / 'REVIEW.md'} and report; when its last line is "
+    print(f"NEXT have a fresh Opus agent follow {bundle / 'REVIEW.md'} and report; when its last line is "
           f"VERDICT: pass, run python3 {SCRIPTS}/visual-check.py --record pass")
 
 
