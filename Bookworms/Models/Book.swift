@@ -167,9 +167,15 @@ struct Book: Codable, Identifiable, Hashable, Sendable {
             .replacing("Humour", with: "Humor").replacing("humour", with: "humor")
     }
 
-    /// The reading format's display name. Hardcover records Read, Listened, Both, or Ebook.
+    /// Whether the book has a reading format to show or count: it records one, and the reader has
+    /// read the book or is reading it now. Any other book's `format` describes the edition on
+    /// its library entry, which the reader hasn't read.
+    var hasReadingFormat: Bool { format != nil && (isMarkedRead || isReading == true) }
+
+    /// The reading format's display name, or `nil` without one (`hasReadingFormat`). Hardcover
+    /// records Read, Listened, Both, or Ebook.
     var formatLabel: String? {
-        switch format?.lowercased() {
+        switch hasReadingFormat ? format?.lowercased() : nil {
         case nil: nil
         case "read", "physical": "Physical"
         case "listened", "audio", "audiobook": "Audiobook"

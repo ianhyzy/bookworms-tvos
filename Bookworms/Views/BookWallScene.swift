@@ -1753,7 +1753,7 @@ enum BookWallSpineTexture {
                         rules, color: ruleColor, thickness: thickness, in: context.cgContext)
                 }
                 draw(slot.lettering, of: slot.book, style: style, thickness: thickness)
-                if slot.book.format != nil {
+                if slot.book.hasReadingFormat {
                     drawFormatIcon(
                         for: slot.book, ink: style.authorColor, fontStyle: fontStyle,
                         pixelsPerPoint: size.height / thickness,

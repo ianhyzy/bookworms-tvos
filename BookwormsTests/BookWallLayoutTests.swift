@@ -566,7 +566,7 @@ final class BookWallLayoutTests: XCTestCase {
     func testSpineMipKeepsDarkLetteringWeight() async throws {
         let book = Book(
             id: 9, title: "The Steel Remains", author: "Richard K. Morgan", pages: 900,
-            format: "Ebook")
+            format: "Ebook", isRead: true)
         let cloth = try StyleColor(hex: "#E8E7E8")
         let slot = try XCTUnwrap(BookWallLayout(books: [book]).slots.first)
         let lettered = try XCTUnwrap(
@@ -645,10 +645,10 @@ final class BookWallLayoutTests: XCTestCase {
             Book(id: 7, title: "Wyke: Deluxe Edition", author: "Tamsin Vellor", pages: 600),
             Book(
                 id: 446730, title: "The Dungeon Anarchist's Cookbook", author: "Matt Dinniman",
-                format: "Ebook"),
+                format: "Ebook", isRead: true),
             Book(
                 id: 3, title: "Good Omens", author: "Neil Gaiman, Terry Pratchett",
-                format: "Audiobook"),
+                format: "Audiobook", isRead: true),
         ]
         let points: Float = 64
         for book in books {
@@ -908,7 +908,8 @@ final class BookWallLayoutTests: XCTestCase {
     @MainActor
     func testFormatIconStandsUprightOnTheStandingSpine() throws {
         let book = Book(
-            id: 11, title: "Wyke", author: "Tamsin Vellor", pages: 200, format: "Audiobook")
+            id: 11, title: "Wyke", author: "Tamsin Vellor", pages: 200, format: "Audiobook",
+            isRead: true)
         XCTAssertEqual(book.formatSymbol, "headphones")
         let icons = try formatIcons(of: book)
         func ink(_ bytes: ArraySlice<UInt8>) -> Double {
@@ -946,7 +947,9 @@ final class BookWallLayoutTests: XCTestCase {
     /// within 10%. Monochrome rendering leaves about a third less.
     @MainActor
     func testFormatIconInksTheSameOnTheShelfAndTheWall() throws {
-        let book = Book(id: 12, title: "Wyke", author: "Tamsin Vellor", pages: 200, format: "Ebook")
+        let book = Book(
+            id: 12, title: "Wyke", author: "Tamsin Vellor", pages: 200, format: "Ebook",
+            isRead: true)
         let icons = try formatIcons(of: book)
         let shelfData = try pixels(of: icons.shelf)
         // Plain cloth between the lettering and the icon.
@@ -973,11 +976,11 @@ final class BookWallLayoutTests: XCTestCase {
     func testFormatIconClearsTheStampedTailBand() throws {
         let book = Book(
             id: 13, title: "Infinite Jest", author: "David Foster Wallace", pages: 1_079,
-            format: "Audiobook")
+            format: "Audiobook", isRead: true)
         XCTAssertTrue(SpineView.stamps(book))
         let plain = Book(
             id: 13, title: "Infinite Jest", author: "David Foster Wallace", pages: 300,
-            format: "Audiobook")
+            format: "Audiobook", isRead: true)
         XCTAssertFalse(SpineView.stamps(plain))
         XCTAssertEqual(
             SpineTextMetrics.formatIconMargin(for: plain, length: 500, thickness: 130),

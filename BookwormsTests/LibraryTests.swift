@@ -20,9 +20,17 @@ final class LibraryTests: XCTestCase {
 
     func testLengthLabelUsesListeningTimeOnlyForAudiobooksWithARecordedLength() {
         var book = Book(id: 1, title: "Book", author: "Author", pages: 1_024, format: "Listened")
+        book.audioSeconds = 43_500
+        // An unread book's format is its library entry's edition, not a format read.
+        XCTAssertFalse(book.hasReadingFormat)
+        XCTAssertNil(book.formatLabel)
+        XCTAssertEqual(book.formatParts, [])
+        XCTAssertEqual(book.lengthLabel, "1,024 pages")
+        book.isRead = true
+        XCTAssertEqual(book.lengthLabel, "12 hr, 5 min")
+        book.audioSeconds = nil
         XCTAssertEqual(book.lengthLabel, "1,024 pages")
         book.audioSeconds = 43_500
-        XCTAssertEqual(book.lengthLabel, "12 hr, 5 min")
         book.format = "Ebook"
         XCTAssertEqual(book.lengthLabel, "1,024 pages")
         XCTAssertNil(Book(id: 2, title: "Book", author: "Author").lengthLabel)
@@ -201,7 +209,7 @@ final class LibraryTests: XCTestCase {
                     #"{"id":6,"image":{"url":"https://example.com/edition","width":400,"height":600},"reading_format":{"format":"Listened"}}"#
                         .utf8))
         let book = HardcoverSocialClient.book(source, edition: edition)
-        XCTAssertEqual(book.formatLabel, "Audiobook")
+        XCTAssertEqual(book.format, "Listened")
         XCTAssertEqual(book.detailCoverURL, URL(string: "https://example.com/edition"))
         XCTAssertEqual(book.coverURL, URL(string: "https://example.com/default"))
     }
@@ -339,6 +347,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(book.readingSummary(dateFormat: .monthName), "Audiobook • Jan 01, 2026")
         book.format = "Read"
         book.finished = nil
+        book.isReading = true
         XCTAssertEqual(book.readingSummary(dateFormat: .monthName), "Physical")
     }
 

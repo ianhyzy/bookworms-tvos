@@ -10,7 +10,7 @@ final class SpineSurfaceTests: XCTestCase {
         id: Int = 101, title: String = "Cinder Crown", author: String = "Maren Halstead",
         pages: Int? = 320, format: String? = "Ebook"
     ) -> Book {
-        Book(id: id, title: title, author: author, pages: pages, format: format)
+        Book(id: id, title: title, author: author, pages: pages, format: format, isRead: true)
     }
 
     private func sampleDesign(
