@@ -870,7 +870,11 @@ struct ShelfView: View {
         _ book: Book, onShowShelf: @escaping (ShelfFilter) -> Void,
         onOpenBook: @escaping (Book) -> Void
     ) -> some View {
-        let current = library.book(withID: book.id) ?? book
+        // A book outside the library is another reader's copy. Its read state is theirs, and
+        // details describe this account, so the copy shows no reading format, as on Android.
+        var unread = book
+        unread.isRead = nil
+        let current = library.book(withID: book.id) ?? unread
         return BookDetailView(
             book: current,
             style: library.style(for: book),
