@@ -236,7 +236,7 @@ final class CacheTests: XCTestCase {
         // title on two lines at 23 points or more, so the spine lengthens instead.
         let book = Book(
             id: 446730, title: "The Dungeon Anarchist's Cookbook", author: "Matt Dinniman",
-            format: "Ebook")
+            format: "Ebook", isRead: true)
         var style = SpineStyle.fallback(for: book)
         style.fontName = "Georgia-Bold"
         let natural = SpineDimensions(width: 118, height: 466)
@@ -357,11 +357,13 @@ final class CacheTests: XCTestCase {
     }
 
     func testFormatIconReservesTailRoom() {
-        var book = Book(id: 1, title: "Wyke: Deluxe Edition", author: "Tamsin Vellor")
+        // An unread book's format is its library entry's edition, so its spine has no icon.
+        var book = Book(
+            id: 1, title: "Wyke: Deluxe Edition", author: "Tamsin Vellor", format: "Ebook")
         let style = SpineStyle.fallback(for: book)
         let dimensions = SpineDimensions(width: 70, height: 420)
         let plain = SpineTextMetrics.lettering(for: book, style: style, dimensions: dimensions)
-        book.format = "Ebook"
+        book.isRead = true
         let withIcon = SpineTextMetrics.lettering(for: book, style: style, dimensions: dimensions)
         XCTAssertEqual(plain.length, 420)
         XCTAssertEqual(
@@ -374,7 +376,7 @@ final class CacheTests: XCTestCase {
     func testTitleFloorLengthensThenThickensSpine() {
         let book = Book(
             id: 446730, title: "The Dungeon Anarchist's Cookbook", author: "Matt Dinniman",
-            format: "Ebook")
+            format: "Ebook", isRead: true)
         var style = SpineStyle.fallback(for: book)
         style.fontName = "Georgia-Bold"
         let natural = SpineDimensions(width: 82, height: 300)

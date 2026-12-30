@@ -96,7 +96,7 @@ enum SpineTextMetrics {
     nonisolated static func formatIconRoom(
         for book: Book, length: CGFloat, thickness: CGFloat
     ) -> CGFloat {
-        guard book.format != nil else { return 0 }
+        guard book.hasReadingFormat else { return 0 }
         return formatIconMargin(for: book, length: length, thickness: thickness) + formatIconSize
     }
 

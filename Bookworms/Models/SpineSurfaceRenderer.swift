@@ -81,7 +81,7 @@ extension SpineSurface {
                 let baseInset = max(10, length * 0.022)
                 headRuleX = baseInset + Self.ruleWidth / 2
                 let tailInset: CGFloat
-                if book.format != nil {
+                if book.hasReadingFormat {
                     let iconMargin = SpineTextMetrics.formatIconMargin(
                         for: book, length: length, thickness: thickness)
                     // Keep the tail hairline cleanly on the outer edge, clear of the format icon.

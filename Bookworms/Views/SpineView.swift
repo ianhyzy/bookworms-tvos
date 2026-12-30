@@ -58,7 +58,7 @@ struct SpineView: View {
                 .rotationEffect(.degrees(90))
                 .frame(width: width, height: height)
                 .foregroundStyle(style.foreground.color)
-            if book.format != nil {
+            if book.hasReadingFormat {
                 // Upright on the standing book, in the room the lettering leaves at the tail.
                 // Hierarchical, as each format symbol draws by default, and as Book Wall's
                 // texture draws it (`BookWallSpineTexture`).
